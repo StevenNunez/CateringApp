@@ -1,23 +1,113 @@
 
 import { useState, useEffect, useContext } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { AuthContext } from '../contexts/AuthContext';
 import { toast } from 'react-toastify';
-import CartModal from '../components/CartModal';
 import { useProducts } from '../hooks/useProducts';
 import { Leaf, Package, X } from 'lucide-react';
+import { apiFetch, isAuthError } from '../api/client';
+import { formatPrice } from '../utils/format';
+
+function ProductDetailModal({ product, user, onClose, onAddToCart }) {
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+
+  if (!product) return null;
+
+  return (
+    <div
+      className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 animate-fade-in"
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Detalles de ${product.name}`}
+      onClick={onClose}
+    >
+      <div
+        className="bg-background rounded-lg shadow-lg p-6 w-full max-w-lg mx-4 relative"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <button
+          onClick={onClose}
+          className="absolute top-4 right-4 text-foreground hover:text-primary transition"
+          aria-label="Cerrar modal"
+        >
+          <X className="w-6 h-6" />
+        </button>
+        <img
+          src={
+            product.imageUrl && product.imageUrl.startsWith('http')
+              ? product.imageUrl
+              : 'https://placehold.co/400x300?text=Producto'
+          }
+          alt={product.name}
+          className="w-full h-64 object-cover rounded-lg mb-4"
+        />
+        <h3 className="text-2xl font-headline font-bold text-foreground mb-2">
+          {product.name}
+        </h3>
+        <p className="text-muted mb-4">{product.description}</p>
+        <p className="text-foreground mb-2">
+          <span className="font-semibold">Precio:</span> {formatPrice(product.price)}
+        </p>
+        <p className="text-foreground mb-2">
+          <span className="font-semibold">Categoría:</span> {product.category}
+        </p>
+        <p className="text-foreground mb-2">
+          <span className="font-semibold">Stock:</span> {product.stock}
+        </p>
+        <div className="flex gap-2 mb-4">
+          {product.isVegetarian && (
+            <span className="flex items-center gap-1 text-green-600 text-sm">
+              <Leaf className="w-4 h-4" />
+              Vegetariano
+            </span>
+          )}
+          {product.isCombo && (
+            <span className="flex items-center gap-1 text-primary text-sm">
+              <Package className="w-4 h-4" />
+              Combo
+            </span>
+          )}
+        </div>
+        {user && user.role !== 'admin' && (
+          <button
+            onClick={() => {
+              onAddToCart(product.id);
+              onClose();
+            }}
+            className={`w-full p-3 rounded-lg font-medium text-foreground transition transform hover:scale-105 shadow-md ${
+              product.stock === 0
+                ? 'bg-gray-400 cursor-not-allowed'
+                : 'bg-primary hover:bg-primary/90'
+            }`}
+            disabled={product.stock === 0}
+            aria-label={`Añadir ${product.name} al carrito`}
+          >
+            {product.stock === 0 ? 'Sin stock' : 'Añadir al Carrito'}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
 
 function Products() {
-  const { user, getIdToken } = useContext(AuthContext);
+  const { user } = useContext(AuthContext);
   const { products, loading, error } = useProducts();
   const [filteredProducts, setFilteredProducts] = useState([]);
   const [categories, setCategories] = useState([]);
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [isVegetarian, setIsVegetarian] = useState(false);
   const [isCombo, setIsCombo] = useState(false);
-  const [isCartOpen, setIsCartOpen] = useState(false);
   const [selectedProduct, setSelectedProduct] = useState(null);
   const [isProductModalOpen, setIsProductModalOpen] = useState(false);
-  const API_URL = 'https://us-central1-catering-app-ls.cloudfunctions.net/api';
+  const [addingId, setAddingId] = useState(null);
+  const navigate = useNavigate();
 
   useEffect(() => {
     const uniqueCategories = ['All', ...new Set(products.map((product) => product.category))];
@@ -47,32 +137,22 @@ function Products() {
     if (user.role === 'admin') {
       return;
     }
+    setAddingId(productId);
     try {
-      const token = await getIdToken();
-      const response = await fetch(`${API_URL}/cart`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ productId, quantity: 1 }),
-      });
-      const data = await response.json();
-      if (!response.ok) {
-        throw new Error(data.message || 'Error al añadir al carrito');
-      }
+      await apiFetch('/cart', { method: 'POST', body: { productId, quantity: 1 } });
       toast.success('Producto añadido al carrito');
       window.dispatchEvent(new Event('cartUpdated'));
     } catch (error) {
       console.error('Error adding to cart:', error);
+      if (isAuthError(error)) {
+        toast.info('Sesión expirada, por favor inicia sesión nuevamente.');
+        navigate('/login');
+        return;
+      }
       toast.error('Error al añadir al carrito: ' + error.message);
+    } finally {
+      setAddingId(null);
     }
-  };
-
-  const formatPrice = (price) => {
-    return price || price === 0
-      ? `$${Number(price).toLocaleString('es-CL')}`
-      : 'No disponible';
   };
 
   const resetFilters = () => {
@@ -91,88 +171,6 @@ function Products() {
     setSelectedProduct(null);
   };
 
-
-  const ProductDetailModal = ({ product, onClose }) => {
-    if (!product) return null;
-
-    return (
-      <div
-        className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 animate-fade-in"
-        role="dialog"
-        aria-modal="true"
-        aria-label={`Detalles de ${product.name}`}
-        onClick={onClose}
-        onKeyDown={(e) => e.key === 'Escape' && onClose()}
-        tabIndex={-1}
-      >
-        <div
-          className="bg-background rounded-lg shadow-lg p-6 w-full max-w-lg mx-4 relative"
-          onClick={(e) => e.stopPropagation()}
-        >
-          <button
-            onClick={onClose}
-            className="absolute top-4 right-4 text-foreground hover:text-primary transition"
-            aria-label="Cerrar modal"
-          >
-            <X className="w-6 h-6" />
-          </button>
-          <img
-            src={
-              product.imageUrl && product.imageUrl.startsWith('http')
-                ? product.imageUrl
-                : 'https://placehold.co/400x300?text=Producto'
-            }
-            alt={product.name}
-            className="w-full h-64 object-cover rounded-lg mb-4"
-          />
-          <h3 className="text-2xl font-headline font-bold text-foreground mb-2">
-            {product.name}
-          </h3>
-          <p className="text-muted mb-4">{product.description}</p>
-          <p className="text-foreground mb-2">
-            <span className="font-semibold">Precio:</span> {formatPrice(product.price)}
-          </p>
-          <p className="text-foreground mb-2">
-            <span className="font-semibold">Categoría:</span> {product.category}
-          </p>
-          <p className="text-foreground mb-2">
-            <span className="font-semibold">Stock:</span> {product.stock}
-          </p>
-          <div className="flex gap-2 mb-4">
-            {product.isVegetarian && (
-              <span className="flex items-center gap-1 text-green-600 text-sm">
-                <Leaf className="w-4 h-4" />
-                Vegetariano
-              </span>
-            )}
-            {product.isCombo && (
-              <span className="flex items-center gap-1 text-primary text-sm">
-                <Package className="w-4 h-4" />
-                Combo
-              </span>
-            )}
-          </div>
-          {user && user.role !== 'admin' && (
-            <button
-              onClick={() => {
-                addToCart(product.id);
-                onClose();
-              }}
-              className={`w-full p-3 rounded-lg font-medium text-foreground transition transform hover:scale-105 shadow-md ${
-                product.stock === 0
-                  ? 'bg-gray-400 cursor-not-allowed'
-                  : 'bg-primary hover:bg-primary/90'
-              }`}
-              disabled={product.stock === 0}
-              aria-label={`Añadir ${product.name} al carrito`}
-            >
-              {product.stock === 0 ? 'Sin stock' : 'Añadir al Carrito'}
-            </button>
-          )}
-        </div>
-      </div>
-    );
-  };
 
   return (
     <div className="container mx-auto px-4 py-16 font-sans bg-background text-foreground">
@@ -287,6 +285,7 @@ function Products() {
                       : 'https://placehold.co/400x300?text=Producto'
                   }
                   alt={product.name}
+                  loading="lazy"
                   className="w-full h-56 object-cover transition-transform duration-300 hover:scale-105 cursor-pointer"
                   onClick={() => openProductModal(product)}
                   role="button"
@@ -338,10 +337,10 @@ function Products() {
                             ? 'bg-gray-400 cursor-not-allowed'
                             : 'bg-primary hover:bg-primary/90 shadow-md'
                         }`}
-                        disabled={product.stock === 0}
+                        disabled={product.stock === 0 || addingId === product.id}
                         aria-label={`Añadir ${product.name} al carrito`}
                       >
-                        {product.stock === 0 ? 'Sin stock' : 'Añadir'}
+                        {product.stock === 0 ? 'Sin stock' : addingId === product.id ? 'Añadiendo...' : 'Añadir'}
                       </button>
                     )}
                   </div>
@@ -351,9 +350,13 @@ function Products() {
           ))
         )}
       </div>
-      <CartModal isOpen={isCartOpen} onClose={() => setIsCartOpen(false)} />
       {isProductModalOpen && (
-        <ProductDetailModal product={selectedProduct} onClose={closeProductModal} />
+        <ProductDetailModal
+          product={selectedProduct}
+          user={user}
+          onClose={closeProductModal}
+          onAddToCart={addToCart}
+        />
       )}
     </div>
   );

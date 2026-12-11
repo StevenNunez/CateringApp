@@ -15,18 +15,14 @@ function RegisterForm() {
   const navigate = useNavigate();
 
 
-  console.log('AuthContext en RegisterForm:', { register });
-
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError(null);
     setLoading(true);
 
    
-    if (!register || typeof register !== 'function') {
-      console.error('Error: register no está definido en AuthContext');
-      setError('Error interno: Función de registro no disponible');
-      toast.error('Error interno: Función de registro no disponible');
+    if (!name.trim()) {
+      setError('Ingresa tu nombre');
       setLoading(false);
       return;
     }

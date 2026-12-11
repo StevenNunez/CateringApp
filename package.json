@@ -1,18 +1,22 @@
 {
-  "name": "proyectofinal",
+  "name": "cateringapp",
   "private": true,
   "version": "0.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "dev:demo": "vite --mode demo",
+    "emulators": "firebase emulators:start --project demo-cateringapp --only auth,firestore,functions,storage",
+    "seed:demo": "node scripts/seed-demo.mjs",
+    "test:rules": "node scripts/test-rules.mjs",
+    "postinstall": "npm --prefix functions install --no-audit --no-fund",
+    "test:api": "node scripts/test-api.mjs"
   },
   "dependencies": {
     "@tailwindcss/line-clamp": "^0.4.4",
-    "axios": "^1.7.7",
-    "dotenv": "^17.2.1",
-    "firebase": "^12.0.0",
+    "firebase": "^12.19.0",
     "lucide-react": "^0.536.0",
     "react": "^18.3.1",
     "react-calendar": "^6.0.0",
@@ -23,6 +27,8 @@
   "devDependencies": {
     "@vitejs/plugin-react": "^4.3.2",
     "autoprefixer": "^10.4.20",
+    "firebase-admin": "^14.6.0",
+    "firebase-tools": "^15.39.0",
     "postcss": "^8.4.47",
     "tailwindcss": "^3.4.13",
     "vite": "^5.4.8"

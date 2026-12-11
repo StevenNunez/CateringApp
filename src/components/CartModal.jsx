@@ -1,15 +1,20 @@
-
 import { useState, useEffect, useContext, useRef } from 'react';
 import { AuthContext } from '../contexts/AuthContext';
 import { Link, useNavigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import { ShoppingCart, Minus, Plus, Trash2, X, Calendar, Clock, MapPin, Users } from 'lucide-react';
+import { apiFetch, isAuthError } from '../api/client';
+import { formatPrice, parseLocalDate, toLocalDateString } from '../utils/format';
+
+const PLACEHOLDER_IMG = 'https://placehold.co/48x48?text=Producto';
 
 function CartModal({ isOpen, onClose }) {
-  const { user, getIdToken, loading: authLoading } = useContext(AuthContext);
+  const { user, loading: authLoading } = useContext(AuthContext);
   const [cartItems, setCartItems] = useState([]);
   const [loading, setLoading] = useState(false);
   const [loadingTimes, setLoadingTimes] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [updatingId, setUpdatingId] = useState(null);
   const [eventDate, setEventDate] = useState('');
   const [deliveryTime, setDeliveryTime] = useState('');
   const [address, setAddress] = useState('');
@@ -17,13 +22,33 @@ function CartModal({ isOpen, onClose }) {
   const [availableTimes, setAvailableTimes] = useState([]);
   const navigate = useNavigate();
   const firstInputRef = useRef(null);
-  const API_URL = 'https://us-central1-catering-app-ls.cloudfunctions.net/api';
+
+  const handleApiError = (prefix, error) => {
+    console.error(prefix, error);
+    if (isAuthError(error)) {
+      toast.info('Sesión expirada, por favor inicia sesión nuevamente.');
+      onClose();
+      navigate('/login');
+      return;
+    }
+    toast.error(`${prefix}: ${error.message}`);
+  };
 
   useEffect(() => {
     if (isOpen && firstInputRef.current) {
-      firstInputRef.current.focus(); 
+      firstInputRef.current.focus();
     }
-  }, [isOpen]);
+  }, [isOpen, loading]);
+
+  // Cerrar con Escape
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
 
   useEffect(() => {
     const fetchCartItems = async () => {
@@ -34,20 +59,8 @@ function CartModal({ isOpen, onClose }) {
       }
       setLoading(true);
       try {
-        const token = await getIdToken();
-        const response = await fetch(`${API_URL}/cart`, {
-          method: 'GET',
-          headers: {
-            Authorization: `Bearer ${token}`,
-            'Content-Type': 'application/json',
-          },
-        });
-        if (!response.ok) {
-          const data = await response.json().catch(() => ({}));
-          throw new Error(data.message || `Error ${response.status}: No se pudo cargar el carrito`);
-        }
-        const data = await response.json();
-        const filteredItems = data
+        const data = await apiFetch('/cart');
+        const items = (Array.isArray(data) ? data : [])
           .filter((item) => item.product)
           .map((item) => ({
             id: item.id,
@@ -60,130 +73,88 @@ function CartModal({ isOpen, onClose }) {
             imageUrl:
               item.product.imageUrl && item.product.imageUrl.startsWith('http')
                 ? item.product.imageUrl
-                : 'https://placehold.co/48x48?text=Producto',
+                : PLACEHOLDER_IMG,
             quantity: item.quantity || 1,
           }));
-        setCartItems(filteredItems);
+        setCartItems(items);
       } catch (error) {
-        console.error('Error fetching cart items:', error);
-        toast.error('Error al cargar el carrito: ' + error.message);
-        if (error.message.includes('401')) {
-          toast.info('Sesión expirada, por favor inicia sesión nuevamente.');
-          navigate('/login');
-        }
+        handleApiError('Error al cargar el carrito', error);
       } finally {
         setLoading(false);
       }
     };
     fetchCartItems();
-  }, [user, isOpen, navigate]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user, isOpen]);
 
   useEffect(() => {
+    let cancelled = false;
     const fetchAvailableTimes = async () => {
-      if (!eventDate || user?.role === 'admin') {
+      if (!eventDate || !user || user.role === 'admin') {
         setAvailableTimes([]);
         setDeliveryTime('');
         return;
       }
+      if (!parseLocalDate(eventDate)) {
+        return;
+      }
       setLoadingTimes(true);
       try {
-        const date = new Date(eventDate);
-        if (isNaN(date.getTime())) {
-          throw new Error('Fecha inválida');
-        }
-        const token = await getIdToken();
-        const response = await fetch(
-          `${API_URL}/available-times?date=${encodeURIComponent(eventDate)}`,
-          {
-            headers: {
-              Authorization: `Bearer ${token}`,
-              'Content-Type': 'application/json',
-            },
-          }
-        );
-        if (!response.ok) {
-          const text = await response.text();
-          console.error('Response error from available-times:', { status: response.status, text });
-          throw new Error(`Error ${response.status}: No se pudo obtener horarios disponibles`);
-        }
-        const data = await response.json();
-        setAvailableTimes(Array.isArray(data) ? data : []);
-        setDeliveryTime(data[0] || '');
+        const data = await apiFetch(`/available-times?date=${encodeURIComponent(eventDate)}`);
+        if (cancelled) return;
+        const times = Array.isArray(data) ? data : [];
+        setAvailableTimes(times);
+        setDeliveryTime(times[0] || '');
       } catch (error) {
-        console.error('Error fetching available times:', error);
-        toast.error('Error al cargar horarios: ' + error.message);
+        if (cancelled) return;
+        handleApiError('Error al cargar horarios', error);
         setAvailableTimes([]);
         setDeliveryTime('');
       } finally {
-        setLoadingTimes(false);
+        if (!cancelled) setLoadingTimes(false);
       }
     };
     fetchAvailableTimes();
-  }, [eventDate, user, navigate]);
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [eventDate, user]);
 
   const cartCount = cartItems.reduce((sum, item) => sum + item.quantity, 0);
   const cartTotal = cartItems.reduce((sum, item) => sum + item.price * item.quantity, 0);
 
-  const updateQuantity = async (cartItemId, newQuantity) => {
-    if (newQuantity < 1) {
-      removeFromCart(cartItemId);
-      return;
-    }
+  const removeFromCart = async (item) => {
+    setUpdatingId(item.id);
     try {
-      const token = await getIdToken();
-      const response = await fetch(`${API_URL}/cart`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ productId: cartItemId, quantity: newQuantity }),
-      });
-      if (!response.ok) {
-        const data = await response.json().catch(() => ({}));
-        throw new Error(data.message || `Error ${response.status}: No se pudo actualizar la cantidad`);
-      }
-      setCartItems((prev) =>
-        prev.map((item) =>
-          item.id === cartItemId ? { ...item, quantity: newQuantity } : item
-        )
-      );
-      toast.success('Cantidad actualizada');
-      window.dispatchEvent(new Event('cartUpdated')); // Actualizar navbar
+      await apiFetch(`/cart/${item.id}`, { method: 'DELETE' });
+      setCartItems((prev) => prev.filter((i) => i.id !== item.id));
+      toast.success('Producto eliminado del carrito');
+      window.dispatchEvent(new Event('cartUpdated'));
     } catch (error) {
-      console.error('Error updating quantity:', error);
-      toast.error('Error al actualizar la cantidad: ' + error.message);
-      if (error.message.includes('401')) {
-        toast.info('Sesión expirada, por favor inicia sesión nuevamente.');
-        navigate('/login');
-      }
+      handleApiError('Error al eliminar el producto', error);
+    } finally {
+      setUpdatingId(null);
     }
   };
 
-  const removeFromCart = async (cartItemId) => {
+  const updateQuantity = async (item, newQuantity) => {
+    if (newQuantity < 1) {
+      removeFromCart(item);
+      return;
+    }
+    setUpdatingId(item.id);
     try {
-      const token = await getIdToken();
-      const response = await fetch(`${API_URL}/cart/${cartItemId}`, {
-        method: 'DELETE',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
-      });
-      if (!response.ok) {
-        const data = await response.json().catch(() => ({}));
-        throw new Error(data.message || `Error ${response.status}: No se pudo eliminar del carrito`);
-      }
-      setCartItems((prev) => prev.filter((item) => item.id !== cartItemId));
-      toast.success('Producto eliminado del carrito');
-      window.dispatchEvent(new Event('cartUpdated')); // Actualizar navbar
+      // PUT fija la cantidad de la línea; POST /cart solo suma unidades.
+      await apiFetch(`/cart/${item.id}`, { method: 'PUT', body: { quantity: newQuantity } });
+      setCartItems((prev) =>
+        prev.map((i) => (i.id === item.id ? { ...i, quantity: newQuantity } : i))
+      );
+      window.dispatchEvent(new Event('cartUpdated'));
     } catch (error) {
-      console.error('Error removing item:', error);
-      toast.error('Error al eliminar el producto: ' + error.message);
-      if (error.message.includes('401')) {
-        toast.info('Sesión expirada, por favor inicia sesión nuevamente.');
-        navigate('/login');
-      }
+      handleApiError('Error al actualizar la cantidad', error);
+    } finally {
+      setUpdatingId(null);
     }
   };
 
@@ -193,13 +164,17 @@ function CartModal({ isOpen, onClose }) {
       navigate('/login');
       return;
     }
-    if (!eventDate || !deliveryTime || !address || !peopleCount || cartItems.length === 0) {
+    if (!eventDate || !deliveryTime || !address.trim() || !peopleCount || cartItems.length === 0) {
       toast.error('Por favor, completa todos los campos de agendamiento y añade productos.');
       return;
     }
-    const date = new Date(eventDate);
-    if (isNaN(date.getTime())) {
+    const date = parseLocalDate(eventDate);
+    if (!date) {
       toast.error('La fecha del evento es inválida.');
+      return;
+    }
+    if (eventDate < toLocalDateString()) {
+      toast.error('La fecha del evento no puede ser anterior a hoy.');
       return;
     }
     const people = parseInt(peopleCount, 10);
@@ -207,68 +182,28 @@ function CartModal({ isOpen, onClose }) {
       toast.error('El número de personas debe ser mayor a 0.');
       return;
     }
+    setSubmitting(true);
     try {
-      const token = await getIdToken();
-      const formattedDate = date.toISOString().split('T')[0]; // Ejemplo: "2025-08-08"
-      const orderData = {
-        eventDate: formattedDate,
-        deliveryTime,
-        address,
-        peopleCount: people,
-        items: cartItems.map((item) => ({
-          productId: item.productId,
-          name: item.name,
-          price: item.price,
-          quantity: item.quantity,
-          imageUrl: item.imageUrl,
-        })),
-        total: cartTotal,
-        userId: user.uid,
-        userEmail: user.email || '',
-        userName: user.displayName || 'Usuario',
-        status: 'Pending',
-      };
-      const response = await fetch(`${API_URL}/orders`, {
+      // El servidor arma el pedido desde el carrito guardado y calcula precios,
+      // total y usuario: el cliente solo envía los datos del evento.
+      await apiFetch('/orders', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify(orderData),
+        body: { eventDate, deliveryTime, address: address.trim(), peopleCount: people },
       });
-      const text = await response.text();
-      if (!response.ok) {
-        let errorMessage = `Error ${response.status}: No se pudo realizar el pedido`;
-        try {
-          const data = JSON.parse(text);
-          errorMessage = data.message || errorMessage;
-        } catch (e) {
-          // No es JSON válido
-        }
-        throw new Error(errorMessage);
-      }
       setCartItems([]);
       setEventDate('');
       setDeliveryTime('');
       setAddress('');
       setPeopleCount('');
+      window.dispatchEvent(new Event('cartUpdated'));
       toast.success('¡Tu pedido ha sido confirmado con éxito!');
-      navigate('/orders');
       onClose();
+      navigate('/orders');
     } catch (error) {
-      console.error('Error al realizar el pedido:', error);
-      toast.error('Error al realizar el pedido: ' + error.message);
-      if (error.message.includes('401')) {
-        toast.info('Sesión expirada, por favor inicia sesión nuevamente.');
-        navigate('/login');
-      }
+      handleApiError('Error al realizar el pedido', error);
+    } finally {
+      setSubmitting(false);
     }
-  };
-
-  const formatPrice = (price) => {
-    return price || price === 0
-      ? `$${Number(price).toLocaleString('es-CL')}`
-      : 'No disponible';
   };
 
   if (!isOpen || !user || user.role === 'admin' || authLoading) {
@@ -281,9 +216,11 @@ function CartModal({ isOpen, onClose }) {
       role="dialog"
       aria-modal="true"
       aria-label="Carrito de compras"
+      onClick={onClose}
     >
       <div
-        className="bg-background dark:bg-dark-background rounded-xl w-full max-w-lg mx-4 flex flex-col max-h-[90vh] shadow-xl animate-slide-in"
+        onClick={(e) => e.stopPropagation()}
+        className="relative bg-background dark:bg-dark-background rounded-xl w-full max-w-lg mx-4 flex flex-col max-h-[90vh] shadow-xl animate-slide-in"
       >
         <div className="p-6 border-b border-secondary dark:border-dark-secondary">
           <h2 className="text-2xl font-headline font-bold text-foreground dark:text-dark-foreground">
@@ -325,7 +262,8 @@ function CartModal({ isOpen, onClose }) {
                       <p className="text-sm text-muted dark:text-dark-muted">{formatPrice(item.price)}</p>
                       <div className="flex items-center gap-2 mt-2">
                         <button
-                          onClick={() => updateQuantity(item.id, item.quantity - 1)}
+                          onClick={() => updateQuantity(item, item.quantity - 1)}
+                          disabled={updatingId === item.id}
                           className="p-1.5 bg-secondary dark:bg-dark-secondary text-foreground dark:text-dark-foreground rounded-md hover:bg-primary dark:hover:bg-dark-primary hover:text-foreground dark:hover:text-dark-foreground transition-colors duration-200"
                           aria-label={`Reducir cantidad de ${item.name}`}
                         >
@@ -333,7 +271,8 @@ function CartModal({ isOpen, onClose }) {
                         </button>
                         <span className="text-sm font-medium">{item.quantity}</span>
                         <button
-                          onClick={() => updateQuantity(item.id, item.quantity + 1)}
+                          onClick={() => updateQuantity(item, item.quantity + 1)}
+                          disabled={updatingId === item.id}
                           className="p-1.5 bg-secondary dark:bg-dark-secondary text-foreground dark:text-dark-foreground rounded-md hover:bg-primary dark:hover:bg-dark-primary hover:text-foreground dark:hover:text-dark-foreground transition-colors duration-200"
                           aria-label={`Aumentar cantidad de ${item.name}`}
                         >
@@ -342,7 +281,8 @@ function CartModal({ isOpen, onClose }) {
                       </div>
                     </div>
                     <button
-                      onClick={() => removeFromCart(item.id)}
+                      onClick={() => removeFromCart(item)}
+                      disabled={updatingId === item.id}
                       className="text-muted dark:text-dark-muted hover:text-red-500 dark:hover:text-red-400 transition-colors duration-200"
                       aria-label={`Eliminar ${item.name} del carrito`}
                     >
@@ -370,7 +310,7 @@ function CartModal({ isOpen, onClose }) {
                         type="date"
                         value={eventDate}
                         onChange={(e) => setEventDate(e.target.value)}
-                        min={new Date().toISOString().split('T')[0]}
+                        min={toLocalDateString()}
                         className={`pl-10 p-3 border rounded-lg bg-background dark:bg-dark-background text-foreground dark:text-dark-foreground focus:ring-2 focus:ring-primary dark:focus:ring-dark-primary w-full transition ${
                           !eventDate && cartItems.length > 0 ? 'border-red-500 dark:border-red-400' : 'border-secondary dark:border-dark-secondary'
                         }`}
@@ -476,10 +416,10 @@ function CartModal({ isOpen, onClose }) {
               <button
                 onClick={handleCheckout}
                 className="w-full bg-primary text-foreground dark:bg-dark-primary dark:text-dark-foreground px-4 py-3 rounded-lg hover:bg-primary/90 dark:hover:bg-dark-primary/90 transition-shadow duration-300 shadow-md disabled:bg-gray-400 dark:disabled:bg-gray-600 disabled:cursor-not-allowed"
-                disabled={loading || loadingTimes || cartItems.length === 0}
+                disabled={loading || loadingTimes || submitting || cartItems.length === 0}
                 aria-label="Realizar pedido"
               >
-                Realizar Pedido
+                {submitting ? 'Enviando pedido...' : 'Realizar Pedido'}
               </button>
             </div>
           </>

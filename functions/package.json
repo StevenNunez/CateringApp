@@ -1,0 +1,21 @@
+{
+  "name": "cateringapp-functions",
+  "private": true,
+  "type": "module",
+  "main": "index.js",
+  "engines": {
+    "node": "22"
+  },
+  "scripts": {
+    "serve": "firebase emulators:start --only functions",
+    "deploy": "firebase deploy --only functions",
+    "logs": "firebase functions:log"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^4.22.3",
+    "firebase-admin": "^14.6.0",
+    "firebase-functions": "^7.4.0",
+    "zod": "^4.6.7"
+  }
+}

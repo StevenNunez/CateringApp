@@ -1,11 +1,37 @@
-
-import { createContext, useState, useEffect } from 'react';
-import { auth } from '../firebase';
-import { onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut } from 'firebase/auth';
-import { doc, setDoc, getDoc } from 'firebase/firestore';
-import { db } from '../firebase';
+import { createContext, useState, useEffect, useCallback, useMemo } from 'react';
+import {
+  onAuthStateChanged,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  signOut,
+  updateProfile,
+} from 'firebase/auth';
+import { doc, setDoc, getDoc, serverTimestamp } from 'firebase/firestore';
+import { auth, db } from '../firebase';
 
 export const AuthContext = createContext();
+
+/** Lee el perfil (rol y nombre) desde users/{uid}. */
+async function loadProfile(firebaseUser) {
+  let role = 'user';
+  let name = firebaseUser.displayName || '';
+  try {
+    const snap = await getDoc(doc(db, 'users', firebaseUser.uid));
+    if (snap.exists()) {
+      const data = snap.data();
+      role = data.role || 'user';
+      name = name || data.name || '';
+    }
+  } catch (error) {
+    console.error('No se pudo cargar el perfil del usuario:', error);
+  }
+  return {
+    uid: firebaseUser.uid,
+    email: firebaseUser.email,
+    displayName: name,
+    role,
+  };
+}
 
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
@@ -13,63 +39,48 @@ export const AuthProvider = ({ children }) => {
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (currentUser) => {
-      if (currentUser) {
-        const userDoc = await getDoc(doc(db, 'users', currentUser.uid));
-        if (userDoc.exists()) {
-          setUser({ ...currentUser, role: userDoc.data().role || 'user' });
-        } else {
-          setUser({ ...currentUser, role: 'user' });
-        }
-      } else {
-        setUser(null);
-      }
+      setUser(currentUser ? await loadProfile(currentUser) : null);
       setLoading(false);
     });
     return () => unsubscribe();
   }, []);
 
-  const login = async (email, password) => {
-    try {
-      const userCredential = await signInWithEmailAndPassword(auth, email, password);
-      const userDoc = await getDoc(doc(db, 'users', userCredential.user.uid));
-      if (userDoc.exists()) {
-        setUser({ ...userCredential.user, role: userDoc.data().role || 'user' });
-      } else {
-        setUser({ ...userCredential.user, role: 'user' });
-      }
-    } catch (error) {
-      throw error;
-    }
-  };
+  const login = useCallback(async (email, password) => {
+    const { user: firebaseUser } = await signInWithEmailAndPassword(auth, email, password);
+    setUser(await loadProfile(firebaseUser));
+  }, []);
 
-  const register = async (email, password, name) => {
-    try {
-      const userCredential = await createUserWithEmailAndPassword(auth, email, password);
-      await setDoc(doc(db, 'users', userCredential.user.uid), {
-        email,
-        name,
-        role: 'user',
-        createdAt: new Date(),
-      });
-      setUser({ ...userCredential.user, role: 'user' });
-    } catch (error) {
-      throw error;
+  const register = useCallback(async (email, password, name) => {
+    const { user: firebaseUser } = await createUserWithEmailAndPassword(auth, email, password);
+    const cleanName = (name || '').trim();
+    if (cleanName) {
+      await updateProfile(firebaseUser, { displayName: cleanName });
     }
-  };
+    await setDoc(doc(db, 'users', firebaseUser.uid), {
+      email,
+      name: cleanName,
+      role: 'user',
+      createdAt: serverTimestamp(),
+    });
+    setUser({ uid: firebaseUser.uid, email, displayName: cleanName, role: 'user' });
+  }, []);
 
-  const logout = async () => {
+  const logout = useCallback(async () => {
     await signOut(auth);
     setUser(null);
-  };
+  }, []);
 
-  const getIdToken = async () => {
-    if (!user) return null;
-    return await auth.currentUser.getIdToken(true);
-  };
-
-  return (
-    <AuthContext.Provider value={{ user, login, register, logout, getIdToken, loading }}>
-      {children}
-    </AuthContext.Provider>
+  // El SDK de Firebase refresca el token solo cuando está por expirar;
+  // forzar el refresh en cada request (getIdToken(true)) era lento e innecesario.
+  const getIdToken = useCallback(
+    async () => (auth.currentUser ? auth.currentUser.getIdToken() : null),
+    []
   );
+
+  const value = useMemo(
+    () => ({ user, login, register, logout, getIdToken, loading }),
+    [user, login, register, logout, getIdToken, loading]
+  );
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 };
