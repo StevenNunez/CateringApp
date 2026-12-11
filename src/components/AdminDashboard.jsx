@@ -8,9 +8,12 @@ import { useNavigate, Link } from 'react-router-dom';
 import { Calendar as CalendarIcon, ShoppingCart, X, Check, Trash2 } from 'lucide-react';
 import Calendar from 'react-calendar';
 import 'react-calendar/dist/Calendar.css';
+import { apiFetch, isAuthError } from '../api/client';
+import { formatPrice, formatDate, isSameDay, sortByCreatedAtDesc } from '../utils/format';
+import { ORDER_STATUSES, getStatusText, getStatusColor } from '../constants/orderStatus';
 
 function AdminDashboard() {
-  const { user, getIdToken } = useContext(AuthContext);
+  const { user } = useContext(AuthContext);
   const [products, setProducts] = useState([]);
   const [orders, setOrders] = useState([]);
   const [activeTab, setActiveTab] = useState('products');
@@ -33,8 +36,7 @@ function AdminDashboard() {
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(null);
   const navigate = useNavigate();
   const categories = ['Breakfast', 'Lunch', 'Dinner', 'Beverages', 'Desserts', 'Combos'];
-  const statuses = ['Pending', 'Confirmed', 'InProgress', 'Shipped', 'Delivered'];
-  const API_URL = 'https://us-central1-catering-app-ls.cloudfunctions.net/api';
+  const statuses = ORDER_STATUSES;
 
   useEffect(() => {
     if (!user || user?.role !== 'admin') {
@@ -42,49 +44,28 @@ function AdminDashboard() {
       return;
     }
     fetchData();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user]);
 
   const fetchData = async () => {
     try {
       setLoading(true);
-      const token = await getIdToken();
-
-
-      const productsSnapshot = await getDocs(collection(db, 'products'));
-      const productsData = productsSnapshot.docs.map((doc) => ({
-        id: doc.id,
-        ...doc.data(),
-      }));
-      setProducts(productsData);
-
-     
-      const ordersResponse = await fetch(`${API_URL}/orders`, {
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
-      });
-      if (!ordersResponse.ok) {
-        const data = await ordersResponse.json().catch(() => ({}));
-        throw new Error(data.message || `Error ${ordersResponse.status}: No se pudieron cargar los pedidos`);
-      }
-      const ordersData = await ordersResponse.json();
-      const sortedOrders = Array.isArray(ordersData)
-        ? ordersData.sort((a, b) => {
-            const dateA = a.createdAt?.toDate?.() || new Date(a.createdAt || 0);
-            const dateB = b.createdAt?.toDate?.() || new Date(b.createdAt || 0);
-            return dateB - dateA;
-          })
-        : [];
-      setOrders(sortedOrders);
+      setError(null);
+      const [productsSnapshot, ordersData] = await Promise.all([
+        getDocs(collection(db, 'products')),
+        apiFetch('/orders'),
+      ]);
+      setProducts(productsSnapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() })));
+      setOrders(sortByCreatedAtDesc(Array.isArray(ordersData) ? ordersData : []));
     } catch (error) {
       console.error('Error al cargar datos:', error);
-      setError('Error al cargar datos: ' + error.message);
-      toast.error('Error al cargar datos: ' + error.message);
-      if (error.message.includes('401') || error.message.includes('403')) {
+      if (isAuthError(error) || error.status === 403) {
         toast.info('No tienes permiso o la sesión expiró. Inicia sesión nuevamente.');
         navigate('/login');
+        return;
       }
+      setError('Error al cargar datos: ' + error.message);
+      toast.error('Error al cargar datos: ' + error.message);
     } finally {
       setLoading(false);
     }
@@ -95,24 +76,16 @@ function AdminDashboard() {
     setUploading(true);
     try {
       const reader = new FileReader();
-      const imageBase64 = await new Promise((resolve) => {
+      const imageBase64 = await new Promise((resolve, reject) => {
         reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(new Error('No se pudo leer el archivo'));
         reader.readAsDataURL(imageFile);
       });
-      const token = await getIdToken();
-      const response = await fetch(`${API_URL}/upload-image`, {
+      const data = await apiFetch('/upload-image', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ image: imageBase64 }),
+        body: { image: imageBase64 },
       });
-      const data = await response.json();
-      if (!response.ok) {
-        throw new Error(data.message || 'Error al subir la imagen');
-      }
-      return data.imageUrl;
+      return data?.imageUrl || null;
     } catch (error) {
       console.error('Error uploading image:', error);
       setError('Error al subir la imagen: ' + error.message);
@@ -133,18 +106,13 @@ function AdminDashboard() {
       if (!imageUrl) return;
     }
 
-    const url = editingId ? `${API_URL}/products/${editingId}` : `${API_URL}/products`;
+    const path = editingId ? `/products/${editingId}` : '/products';
     const method = editingId ? 'PUT' : 'POST';
 
     try {
-      const token = await getIdToken();
-      const response = await fetch(url, {
+      await apiFetch(path, {
         method,
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
+        body: {
           name: form.name,
           price: parseFloat(form.price) || 0,
           description: form.description,
@@ -153,12 +121,8 @@ function AdminDashboard() {
           category: form.category || 'Sin categoría',
           isVegetarian: form.isVegetarian,
           isCombo: form.isCombo,
-        }),
+        },
       });
-      const data = await response.json();
-      if (!response.ok) {
-        throw new Error(data.message || 'Error al guardar el producto');
-      }
       setForm({
         name: '',
         price: '',
@@ -183,9 +147,9 @@ function AdminDashboard() {
   const handleEdit = (product) => {
     setForm({
       name: product.name || '',
-      price: product.price.toString() || '',
+      price: product.price != null ? String(product.price) : '',
       description: product.description || '',
-      stock: product.stock.toString() || '',
+      stock: product.stock != null ? String(product.stock) : '',
       imageUrl: product.imageUrl || '',
       category: product.category || 'Breakfast',
       isVegetarian: product.isVegetarian || false,
@@ -198,17 +162,7 @@ function AdminDashboard() {
 
   const handleDelete = async (productId) => {
     try {
-      const token = await getIdToken();
-      const response = await fetch(`${API_URL}/products/${productId}`, {
-        method: 'DELETE',
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-      });
-      const data = await response.json();
-      if (!response.ok) {
-        throw new Error(data.message || 'Error al eliminar el producto');
-      }
+      await apiFetch(`/products/${productId}`, { method: 'DELETE' });
       fetchData();
       toast.success('Producto eliminado');
       setShowDeleteConfirm(null);
@@ -221,19 +175,7 @@ function AdminDashboard() {
 
   const handleUpdateStatus = async (orderId, newStatus) => {
     try {
-      const token = await getIdToken();
-      const response = await fetch(`${API_URL}/orders/${orderId}`, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ status: newStatus }),
-      });
-      const data = await response.json();
-      if (!response.ok) {
-        throw new Error(data.message || 'Error al actualizar el estado');
-      }
+      await apiFetch(`/orders/${orderId}`, { method: 'PUT', body: { status: newStatus } });
       setOrders((prev) =>
         prev.map((order) =>
           order.id === orderId ? { ...order, status: newStatus } : order
@@ -246,125 +188,12 @@ function AdminDashboard() {
     }
   };
 
-  const getStatusText = (status) => {
-    if (!status) return 'Desconocido';
-    switch (status) {
-      case 'Pending':
-        return 'Pendiente';
-      case 'Confirmed':
-        return 'Confirmado';
-      case 'InProgress':
-        return 'En preparación';
-      case 'Shipped':
-        return 'En camino';
-      case 'Delivered':
-        return 'Entregado';
-      default:
-        return 'Desconocido';
-    }
-  };
-
-  const getStatusColor = (status) => {
-    if (!status) return 'bg-gray-500';
-    switch (status) {
-      case 'Pending':
-        return 'bg-orange-500';
-      case 'Confirmed':
-        return 'bg-blue-500';
-      case 'InProgress':
-        return 'bg-yellow-500';
-      case 'Shipped':
-        return 'bg-purple-500';
-      case 'Delivered':
-        return 'bg-green-600';
-      default:
-        return 'bg-gray-500';
-    }
-  };
-
   const handleImageChange = (e) => {
     setImageFile(e.target.files[0]);
   };
 
-  const formatPrice = (price) => {
-    return price || price === 0
-      ? `$${Number(price).toLocaleString('es-CL')}`
-      : 'No disponible';
-  };
-
-  const formatDate = (date) => {
-    try {
-      if (!date) {
-        return 'Sin fecha';
-      }
-      if (date._seconds !== undefined && date._nanoseconds !== undefined) {
-        const jsDate = new Date(date._seconds * 1000 + date._nanoseconds / 1000000);
-        return jsDate.toLocaleDateString('es-CL');
-      }
-      if (date instanceof Date && !isNaN(date.getTime())) {
-        return date.toLocaleDateString('es-CL');
-      }
-      if (typeof date.toDate === 'function') {
-        const jsDate = date.toDate();
-        return jsDate.toLocaleDateString('es-CL');
-      }
-      if (typeof date === 'string') {
-        const parsedDate = new Date(date);
-        if (!isNaN(parsedDate.getTime())) {
-          return parsedDate.toLocaleDateString('es-CL');
-        }
-      }
-      return 'Sin fecha';
-    } catch (error) {
-      console.error('Error al formatear fecha:', error, date);
-      return 'Sin fecha';
-    }
-  };
-
-  const normalizeDate = (date) => {
-    try {
-      if (!date) {
-        return null;
-      }
-      let jsDate;
-      if (date._seconds !== undefined && date._nanoseconds !== undefined) {
-        jsDate = new Date(date._seconds * 1000 + date._nanoseconds / 1000000);
-      } else if (typeof date.toDate === 'function') {
-        jsDate = date.toDate();
-      } else if (date instanceof Date && !isNaN(date.getTime())) {
-        jsDate = date;
-      } else if (typeof date === 'string') {
-        jsDate = new Date(date);
-        if (isNaN(jsDate.getTime())) {
-          return null;
-        }
-      } else {
-        return null;
-      }
-      return new Date(jsDate.getFullYear(), jsDate.getMonth(), jsDate.getDate());
-    } catch (error) {
-      console.error('Error al normalizar fecha:', error, date);
-      return null;
-    }
-  };
-
   const filteredOrders = selectedDate
-    ? orders.filter((order) => {
-        const orderDate = normalizeDate(order.eventDate);
-        if (!orderDate) {
-          return false;
-        }
-        const selected = new Date(
-          selectedDate.getFullYear(),
-          selectedDate.getMonth(),
-          selectedDate.getDate()
-        );
-        return (
-          orderDate.getFullYear() === selected.getFullYear() &&
-          orderDate.getMonth() === selected.getMonth() &&
-          orderDate.getDate() === selected.getDate()
-        );
-      })
+    ? orders.filter((order) => isSameDay(order.eventDate, selectedDate))
     : orders;
 
   if (loading) {
@@ -683,6 +512,7 @@ function AdminDashboard() {
               <h3 className="text-lg font-headline font-semibold">Filtrar por Fecha</h3>
             </div>
             <Calendar
+              locale="es-CL"
               onChange={setSelectedDate}
               value={selectedDate}
               className="rounded-lg shadow-md bg-background dark:bg-dark-background text-foreground dark:text-dark-foreground border-none"

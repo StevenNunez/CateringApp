@@ -27,10 +27,15 @@ function LoginForm() {
       let errorMessage = 'Error al iniciar sesión';
       if (err.code === 'auth/invalid-email') {
         errorMessage = 'Correo electrónico inválido';
-      } else if (err.code === 'auth/user-not-found') {
-        errorMessage = 'Usuario no encontrado';
-      } else if (err.code === 'auth/wrong-password') {
-        errorMessage = 'Contraseña incorrecta';
+      } else if (
+        ['auth/invalid-credential', 'auth/user-not-found', 'auth/wrong-password'].includes(err.code)
+      ) {
+        // Firebase ya no distingue usuario inexistente de contraseña incorrecta.
+        errorMessage = 'Correo o contraseña incorrectos';
+      } else if (err.code === 'auth/too-many-requests') {
+        errorMessage = 'Demasiados intentos. Espera unos minutos e inténtalo de nuevo.';
+      } else if (err.code === 'auth/network-request-failed') {
+        errorMessage = 'Sin conexión. Revisa tu internet.';
       }
       setError(errorMessage);
       toast.error(errorMessage);

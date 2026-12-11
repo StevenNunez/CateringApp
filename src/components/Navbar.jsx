@@ -5,14 +5,14 @@ import { AuthContext } from '../contexts/AuthContext';
 import { ShoppingCart, Menu, X } from 'lucide-react';
 import { toast } from 'react-toastify';
 import CartModal from './CartModal';
+import { apiFetch } from '../api/client';
 
 function Navbar() {
-  const { user, logout, getIdToken } = useContext(AuthContext);
+  const { user, logout } = useContext(AuthContext);
   const [cartCount, setCartCount] = useState(0);
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const navigate = useNavigate();
-  const API_URL = 'https://us-central1-catering-app-ls.cloudfunctions.net/api';
 
   useEffect(() => {
     const fetchCartCount = async () => {
@@ -21,47 +21,23 @@ function Navbar() {
         return;
       }
       try {
-        const token = await getIdToken();
-        sessionStorage.setItem('token', token);
-        const response = await fetch(`${API_URL}/cart`, {
-          method: 'GET',
-          headers: {
-            Authorization: `Bearer ${token}`,
-            'Content-Type': 'application/json',
-          },
-        });
-        if (!response.ok) {
-          let message = 'No se pudo cargar el carrito';
-          if (response.status === 404) message = 'Carrito no encontrado';
-          throw new Error(message);
-        }
-        const data = await response.json();
-        const count = data.reduce((sum, item) => sum + (item.quantity || 1), 0);
-        setCartCount(count);
+        const data = await apiFetch('/cart');
+        const items = Array.isArray(data) ? data : [];
+        setCartCount(items.reduce((sum, item) => sum + (item.quantity || 1), 0));
       } catch (error) {
+        // El contador es secundario: no molestamos al usuario con un toast.
         console.error('Error fetching cart count:', error);
-        if (!error.message.includes('401')) {
-          toast.error(error.message);
-        }
       }
     };
 
     fetchCartCount();
-
-    const handleCartUpdate = () => {
-      fetchCartCount();
-    };
-
-    window.addEventListener('cartUpdated', handleCartUpdate);
-    return () => {
-      window.removeEventListener('cartUpdated', handleCartUpdate);
-    };
-  }, [user, getIdToken]);
+    window.addEventListener('cartUpdated', fetchCartCount);
+    return () => window.removeEventListener('cartUpdated', fetchCartCount);
+  }, [user]);
 
   const handleLogout = async () => {
     try {
       await logout();
-      sessionStorage.removeItem('token');
       toast.success('Sesión cerrada');
       navigate('/login');
     } catch (error) {

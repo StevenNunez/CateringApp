@@ -3,6 +3,7 @@ import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { ChefHat, UtensilsCrossed, PartyPopper } from 'lucide-react';
 import { useProducts } from '../hooks/useProducts';
+import { formatPrice } from '../utils/format';
 
 function Home() {
   const { products, loading, error } = useProducts(3);
@@ -13,12 +14,6 @@ function Home() {
     }
   }, [error]);
 
-  const formatPrice = (price) => {
-    return price || price === 0
-      ? `$${Number(price).toLocaleString('es-CL')}`
-      : 'No disponible';
-  };
-
   return (
     <div className="flex flex-col min-h-screen font-sans bg-background text-foreground">
       <main className="flex-1">
@@ -26,7 +21,7 @@ function Home() {
         <section className="relative w-full h-[60vh] md:h-[80vh] flex items-center justify-center text-center">
           <img
             src="/landin.jpg"
-            alt="Delicious catered food spread"
+            alt="Mesa de catering con comida preparada"
             className="absolute inset-0 w-full h-full object-cover"
             onError={(e) => (e.target.src = 'https://placehold.co/1200x800?text=Catering')}
           />

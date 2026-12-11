@@ -4,17 +4,19 @@ import { AuthContext } from '../contexts/AuthContext';
 import { toast } from 'react-toastify';
 import { useNavigate, Link } from 'react-router-dom';
 import { ShoppingBag, Calendar, Clock, MapPin, Users } from 'lucide-react';
+import { apiFetch, isAuthError } from '../api/client';
+import { formatPrice, formatDate, sortByCreatedAtDesc } from '../utils/format';
+import { getStatusText, getStatusColor } from '../constants/orderStatus';
 
 function Orders() {
-  const { user, getIdToken, loading: authLoading } = useContext(AuthContext);
+  const { user, loading: authLoading } = useContext(AuthContext);
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const navigate = useNavigate();
-  const API_URL = 'https://us-central1-catering-app-ls.cloudfunctions.net/api';
 
   useEffect(() => {
-    if (authLoading) return; 
+    if (authLoading) return;
     if (!user) {
       toast.error('Por favor, inicia sesión para ver tus pedidos.');
       navigate('/login');
@@ -25,119 +27,28 @@ function Orders() {
       navigate('/admin');
       return;
     }
+
+    const fetchOrders = async () => {
+      setLoading(true);
+      setError(null);
+      try {
+        const data = await apiFetch(`/users/${user.uid}/orders`);
+        setOrders(sortByCreatedAtDesc(Array.isArray(data) ? data : []));
+      } catch (err) {
+        console.error('Error fetching orders:', err);
+        if (isAuthError(err)) {
+          toast.info('Sesión expirada, por favor inicia sesión nuevamente.');
+          navigate('/login');
+          return;
+        }
+        setError('Error al cargar los pedidos: ' + err.message);
+        toast.error('Error al cargar los pedidos: ' + err.message);
+      } finally {
+        setLoading(false);
+      }
+    };
     fetchOrders();
   }, [user, authLoading, navigate]);
-
-  const fetchOrders = async () => {
-    if (!user || user.role === 'admin') return;
-    setLoading(true);
-    setError(null);
-    try {
-      const token = await getIdToken();
-      const response = await fetch(`${API_URL}/users/${user.uid}/orders`, {
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
-      });
-      if (!response.ok) {
-        const data = await response.json();
-        throw new Error(
-          data.message || `Error ${response.status}: No se pudieron cargar los pedidos`
-        );
-      }
-      const data = await response.json();
-      const sortedOrders = Array.isArray(data)
-        ? data.sort((a, b) => {
-            const dateA = a.createdAt?.toDate?.() || new Date(a.createdAt || 0);
-            const dateB = b.createdAt?.toDate?.() || new Date(b.createdAt || 0);
-            return dateB - dateA;
-          })
-        : [];
-      setOrders(sortedOrders);
-    } catch (err) {
-      console.error('Error fetching orders:', err);
-      setError('Error al cargar los pedidos: ' + err.message);
-      toast.error('Error al cargar los pedidos: ' + err.message);
-      if (err.message.includes('401')) {
-        toast.info('Sesión expirada, por favor inicia sesión nuevamente.');
-        navigate('/login');
-      }
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const formatPrice = (price) => {
-    return price || price === 0
-      ? `$${Number(price).toLocaleString('es-CL')}`
-      : 'No disponible';
-  };
-
-  const formatDate = (date) => {
-    try {
-      if (!date) {
-        return 'Sin fecha';
-      }
-      if (date._seconds !== undefined && date._nanoseconds !== undefined) {
-        const jsDate = new Date(date._seconds * 1000 + date._nanoseconds / 1000000);
-        return jsDate.toLocaleDateString('es-CL');
-      }
-      if (date instanceof Date && !isNaN(date.getTime())) {
-        return date.toLocaleDateString('es-CL');
-      }
-      if (typeof date.toDate === 'function') {
-        const jsDate = date.toDate();
-        return jsDate.toLocaleDateString('es-CL');
-      }
-      if (typeof date === 'string') {
-        const parsedDate = new Date(date);
-        if (!isNaN(parsedDate.getTime())) {
-          return parsedDate.toLocaleDateString('es-CL');
-        }
-      }
-      return 'Sin fecha';
-    } catch (error) {
-      console.error('Error al formatear fecha:', error, date);
-      return 'Sin fecha';
-    }
-  };
-
-  const getStatusText = (status) => {
-    if (!status) return 'Desconocido';
-    switch (status) {
-      case 'Pending':
-        return 'Pendiente';
-      case 'Confirmed':
-        return 'Confirmado';
-      case 'InProgress':
-        return 'En preparación';
-      case 'Shipped':
-        return 'En camino';
-      case 'Delivered':
-        return 'Entregado';
-      default:
-        return 'Desconocido';
-    }
-  };
-
-  const getStatusColor = (status) => {
-    if (!status) return 'bg-gray-500';
-    switch (status) {
-      case 'Pending':
-        return 'bg-orange-500';
-      case 'Confirmed':
-        return 'bg-blue-500';
-      case 'InProgress':
-        return 'bg-yellow-500';
-      case 'Shipped':
-        return 'bg-purple-500';
-      case 'Delivered':
-        return 'bg-green-600';
-      default:
-        return 'bg-gray-500';
-    }
-  };
 
   if (authLoading) {
     return (

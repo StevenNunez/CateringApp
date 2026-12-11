@@ -152,6 +152,28 @@ Los problemas más serios no se ven en la interfaz:
 - Tests E2E con Playwright contra el emulador, usando la cuenta demo, para login → agregar al carrito → pedido → cambio de estado en el admin. Hacerlo cuando la Fase 2 esté cerrada.
 - Pagos reales, notificaciones por email del cambio de estado, paginación de pedidos en el admin. Abordarlos cuando haya más de ~100 pedidos o clientes reales.
 
+## Estado de la Fase 1 (actualizado 11-12-2026)
+
+| # | Tarea | Estado |
+|---|---|---|
+| 1 | Fechas (C1) | ✅ `src/utils/format.js`: `parseLocalDate`, `formatDate`, `isSameDay` y `min` del input con la fecha local. Verificado en E2E con la zona `America/Santiago`. |
+| 2 | Cantidad del carrito (C2) | ✅ Ahora se envía `item.productId`. ⚠️ Falta confirmar con el backend que `POST /cart` **reemplaza** la cantidad y no la suma. |
+| 3 | Dependencias (A1) | 🟡 De 20 vulnerabilidades (3 críticas) se bajó a 11, con 0 críticas. `firebase` se actualizó a 12.19. Lo que queda requiere saltos de versión mayor (firebase 13, react-router 7, vite 8) y se dejó para una decisión aparte. |
+| 4 | Código muerto (A2) | ✅ Se eliminaron 9 archivos y las dependencias `axios` y `dotenv`. |
+| 5 | Cliente API y `VITE_API_URL` (A3) | ✅ `src/api/client.js`. Los errores 401 se detectan por status y no por texto. |
+| 6 | `.env.example`, README y cuenta demo (A4) | ✅ Se agregaron `.env.example`, `.env.demo`, `scripts/seed-demo.mjs` y los scripts `emulators`, `seed:demo` y `dev:demo`. |
+| 7 | Token, logs y sessionStorage (A5, M1) | ✅ |
+| 8 | `displayName` y mensajes de login (M2, M3) | ✅ |
+
+También se avanzó en puntos de la Fase 2:
+- **M4:** utilidades compartidas.
+- **M5:** `AdminDashboard` se carga bajo demanda, con un chunk propio de 57 KB.
+- **M7:** se quitó el `CartModal` duplicado.
+- **M9:** los modales se cierran con Escape y con clic afuera, y la X del carrito quedó dentro del modal.
+- **Otros:** botones con estado "Añadiendo…" y "Enviando pedido…" para evitar dobles envíos, carga en paralelo de productos y pedidos en el admin, y `handleEdit` ya no se cae si un producto no tiene precio o stock.
+
+**Prueba E2E realizada** con Playwright, emuladores de Firebase y las cuentas demo: 14 de 14 verificaciones OK. Cubrió login, error de contraseña, carrito, +/−, pedido, fecha correcta, filtro del calendario en el admin, cambio de estado y edición de producto. La API se **simuló** con un servidor de prueba local porque el código de las Cloud Functions no está en el repo, así que el comportamiento real del backend sigue sin verificarse.
+
 ## Próximo paso sugerido
 
 Arreglar **C1 (fechas) y C2 (cantidad del carrito)**: son dos bugs que hoy afectan a cualquier cliente y se corrigen en menos de una hora.
