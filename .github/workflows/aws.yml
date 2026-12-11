@@ -30,7 +30,7 @@ jobs:
         with:
           node-version: 20
           cache: npm
-      - run: npm ci --no-audit --no-fund
+      - run: npm install --no-audit --no-fund
       - name: Tipos del backend
         run: npm run typecheck:backend
       - name: Pruebas de la lógica de pedidos (DynamoDB Local)
