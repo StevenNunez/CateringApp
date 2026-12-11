@@ -38,7 +38,7 @@ export async function apiFetch(path, { method = 'GET', body, headers = {} } = {}
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
-    throw new ApiError('No se pudo conectar con el servidor. Revisa tu conexión.', 0);
+    throw new ApiError('No se pudo conectar con el servidor. Revisa tu conexión o inténtalo en unos minutos.', 0);
   }
 
   const text = await response.text();

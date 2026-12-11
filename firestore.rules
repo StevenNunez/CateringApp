@@ -1,0 +1,51 @@
+rules_version = '2';
+
+// Reglas de Firestore para CateringApp.
+//
+// El frontend solo accede DIRECTO a `users` y `products`. Carrito, pedidos y
+// escrituras de productos pasan por la API (Cloud Functions con Admin SDK, que
+// no está sujeta a estas reglas). Todo lo demás queda cerrado por defecto.
+//
+// Corrige el hallazgo crítico de la auditoría: antes un usuario podía
+// cambiarse a sí mismo `role: "admin"` escribiendo en users/{uid}.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    }
+
+    match /users/{userId} {
+      allow read: if signedIn() && (request.auth.uid == userId || isAdmin());
+
+      // Registro: solo el propio documento y siempre con rol "user".
+      allow create: if signedIn()
+        && request.auth.uid == userId
+        && request.resource.data.role == 'user';
+
+      // El usuario puede editar su perfil, pero NUNCA su rol.
+      allow update: if signedIn()
+        && request.auth.uid == userId
+        && request.resource.data.get('role', null) == resource.data.get('role', null);
+
+      allow delete: if false;
+    }
+
+    match /products/{productId} {
+      // El catálogo es público (Home y Menú lo leen directo).
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // Cualquier otra colección: solo la API (Admin SDK).
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

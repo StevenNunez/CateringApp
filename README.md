@@ -25,6 +25,7 @@ Todas las pruebas se hacen con **cuentas demo** en los **emuladores locales de F
 npm install
 npm run emulators    # terminal 1: Auth + Firestore emulados (UI en http://127.0.0.1:4000)
 npm run seed:demo    # terminal 2: crea las cuentas demo y los productos de ejemplo
+npm run test:rules   # (opcional) verifica las reglas de Firestore
 npm run dev:demo     # terminal 3: la app en modo demo (lee .env.demo)
 ```
 
@@ -35,7 +36,7 @@ npm run dev:demo     # terminal 3: la app en modo demo (lee .env.demo)
 
 El script `seed:demo` se niega a correr si no apunta a los emuladores locales, y puede ejecutarse varias veces sin duplicar nada. Los productos demo incluyen uno **sin stock** para probar ese estado.
 
-> **Pendiente:** el código de las Cloud Functions (`functions/`) y `firestore.rules` todavía no está en este repo. En cuanto se agregue, `npm run emulators` también levantará la API (agregar `functions` a `--only`). `.env.demo` ya apunta a `http://127.0.0.1:5001/demo-cateringapp/us-central1/api`.
+> **Pendiente:** el código de las Cloud Functions (`functions/`) todavía no está en este repo. En cuanto se agregue, `npm run emulators` también levantará la API (agregar `functions` a `--only`). `.env.demo` ya apunta a `http://127.0.0.1:5001/demo-cateringapp/us-central1/api`.
 
 ## Estructura
 
@@ -52,6 +53,17 @@ docs/AUDITORIA.md        auditoría y plan de mejora
 ```
 
 **Fechas:** `eventDate` se guarda como `"YYYY-MM-DD"`. Nunca uses `new Date("YYYY-MM-DD")`, porque lo interpreta en UTC y en Chile muestra el día anterior. Usa `parseLocalDate`, `formatDate` o `isSameDay` de `src/utils/format.js`.
+
+## Reglas de Firestore
+
+`firestore.rules` está versionado en el repo. Para probarlo en el emulador:
+
+```bash
+npm run emulators                       # terminal 1
+npm run seed:demo && npm run test:rules # terminal 2
+```
+
+Para desplegarlo a producción: `npx firebase deploy --only firestore:rules --project catering-app-ls`.
 
 ## Crear un administrador real
 

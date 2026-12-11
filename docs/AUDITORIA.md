@@ -174,6 +174,27 @@ También se avanzó en puntos de la Fase 2:
 
 **Prueba E2E realizada** con Playwright, emuladores de Firebase y las cuentas demo: 14 de 14 verificaciones OK. Cubrió login, error de contraseña, carrito, +/−, pedido, fecha correcta, filtro del calendario en el admin, cambio de estado y edición de producto. La API se **simuló** con un servidor de prueba local porque el código de las Cloud Functions no está en el repo, así que el comportamiento real del backend sigue sin verificarse.
 
+## Pruebas contra Firebase real con la cuenta demo (11-12-2026)
+
+Se creó la cuenta demo `demo@cateringapp.test` (rol `user`) en el proyecto `catering-app-ls`.
+
+### 🔴 C4. Cualquier usuario puede hacerse admin (CONFIRMADO en producción)
+- **Evidencia:** con la cuenta demo, `updateDoc(users/{uid}, { role: 'admin' })` desde el navegador fue **PERMITIDO** por las reglas de Firestore. Se revirtió de inmediato a `user` y se verificó.
+- **Impacto:** cualquier persona que se registre puede entrar al panel admin. Si la API también lee `users/{uid}.role`, puede además gestionar todos los pedidos y productos.
+- **Solución (lista, NO desplegada):** el nuevo `firestore.rules` bloquea cambiar el rol, deja el catálogo como lectura pública y cierra todo lo demás. Se verificó con 14 pruebas en el emulador (`npm run test:rules`). La app completa siguió funcionando con las reglas activas (E2E 14/14).
+- **Acción del dueño:**
+  1. Revisar en la consola de Firebase si hay usuarios con `role: "admin"` que no deberían tenerlo.
+  2. Desplegar con `firebase deploy --only firestore:rules`, idealmente después de comparar con las reglas actuales en la consola.
+- **Esfuerzo:** S
+
+### 🔴 C5. La API (Cloud Functions) está caída
+- **Evidencia:** todas las rutas de la API responden `503 "The service you requested is not available yet"` de forma constante, en menos de 0,5 s y durante varios minutos. La primera llamada sin token devolvió `500`.
+- **Impacto:** en producción, el login y el menú funcionan, pero **no se puede agregar al carrito, hacer pedidos ni ver pedidos**, y el panel admin no carga los pedidos. Se verificó con la app real y la cuenta demo.
+- **Causa probable:** la función no logra arrancar. Puede ser un runtime de Node deprecado, un error al iniciar, dependencias o facturación. Se diagnostica en Firebase Console → Functions → Logs.
+- **Esfuerzo:** depende de la causa
+
+Siguen sin verificarse, porque la API está caída: si `POST /cart` suma o reemplaza la cantidad (C2) y si el servidor recalcula los precios (C3).
+
 ## Próximo paso sugerido
 
 Arreglar **C1 (fechas) y C2 (cantidad del carrito)**: son dos bugs que hoy afectan a cualquier cliente y se corrigen en menos de una hora.
