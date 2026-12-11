@@ -66,6 +66,14 @@ jobs:
         run: |
           printf '%s' "$SA_JSON" > "$RUNNER_TEMP/sa.json"
           echo "GOOGLE_APPLICATION_CREDENTIALS=$RUNNER_TEMP/sa.json" >> "$GITHUB_ENV"
+      - name: Diagnóstico de permisos de la cuenta de servicio
+        run: |
+          email=$(jq -r .client_email "$RUNNER_TEMP/sa.json")
+          echo "Cuenta: $email"
+          gcloud auth activate-service-account --key-file="$RUNNER_TEMP/sa.json" --quiet
+          echo "Roles a nivel de proyecto:"
+          gcloud projects get-iam-policy catering-app-ls --flatten="bindings[].members" \
+            --filter="bindings.members:serviceAccount:$email" --format="value(bindings.role)" || true
       - name: Si la función api es de 1ª generación, borrarla (no se puede migrar)
         run: |
           platform=$(npx firebase functions:list --project catering-app-ls --json \
