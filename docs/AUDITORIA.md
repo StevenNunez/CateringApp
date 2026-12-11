@@ -193,7 +193,14 @@ Se creó la cuenta demo `demo@cateringapp.test` (rol `user`) en el proyecto `cat
 - **Causa probable:** la función no logra arrancar. Puede ser un runtime de Node deprecado, un error al iniciar, dependencias o facturación. Se diagnostica en Firebase Console → Functions → Logs.
 - **Esfuerzo:** depende de la causa
 
-Siguen sin verificarse, porque la API está caída: si `POST /cart` suma o reemplaza la cantidad (C2) y si el servidor recalcula los precios (C3).
+### Actualización: API reconstruida (`functions/`)
+
+No se encontró el código original de la API, así que se **reconstruyó** a partir del contrato que usa el frontend:
+- **C3 resuelto:** el servidor arma el pedido desde el carrito guardado, con los precios actuales, y usa el usuario del token. Ignora `total`, `price`, `userId` y `status` enviados por el cliente.
+- **C2 resuelto:** `POST /cart` **suma** unidades y `PUT /cart/:id` **fija** la cantidad. El frontend ya se ajustó.
+- **Extras:** se descuenta el stock en una transacción, hay cupo de 2 pedidos por horario, anticipación mínima de 2 h para el mismo día, validación con zod, 401/403 correctos y subida de imágenes solo JPG/PNG/WEBP de hasta 5 MB.
+- **Pruebas:** 39/39 en `npm run test:api` y 14/14 en el E2E de la app, ambos contra el emulador con las cuentas demo.
+- **Pendiente:** el despliegue lo hace el dueño (`docs/DEPLOY.md`).
 
 ## Próximo paso sugerido
 

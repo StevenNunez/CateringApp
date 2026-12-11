@@ -145,11 +145,8 @@ function CartModal({ isOpen, onClose }) {
     }
     setUpdatingId(item.id);
     try {
-      // Antes se enviaba el id de la línea del carrito como productId (bug).
-      await apiFetch('/cart', {
-        method: 'POST',
-        body: { productId: item.productId, quantity: newQuantity },
-      });
+      // PUT fija la cantidad de la línea; POST /cart solo suma unidades.
+      await apiFetch(`/cart/${item.id}`, { method: 'PUT', body: { quantity: newQuantity } });
       setCartItems((prev) =>
         prev.map((i) => (i.id === item.id ? { ...i, quantity: newQuantity } : i))
       );
@@ -187,28 +184,11 @@ function CartModal({ isOpen, onClose }) {
     }
     setSubmitting(true);
     try {
-      // NOTA: el servidor debe recalcular precios/total y tomar el usuario del token;
-      // estos valores se envían solo como referencia (ver docs/AUDITORIA.md, C3).
+      // El servidor arma el pedido desde el carrito guardado y calcula precios,
+      // total y usuario: el cliente solo envía los datos del evento.
       await apiFetch('/orders', {
         method: 'POST',
-        body: {
-          eventDate, // "YYYY-MM-DD" en fecha local
-          deliveryTime,
-          address: address.trim(),
-          peopleCount: people,
-          items: cartItems.map((item) => ({
-            productId: item.productId,
-            name: item.name,
-            price: item.price,
-            quantity: item.quantity,
-            imageUrl: item.imageUrl,
-          })),
-          total: cartTotal,
-          userId: user.uid,
-          userEmail: user.email || '',
-          userName: user.displayName || 'Usuario',
-          status: 'Pending',
-        },
+        body: { eventDate, deliveryTime, address: address.trim(), peopleCount: people },
       });
       setCartItems([]);
       setEventDate('');

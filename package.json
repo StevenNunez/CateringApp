@@ -8,9 +8,11 @@
     "build": "vite build",
     "preview": "vite preview",
     "dev:demo": "vite --mode demo",
-    "emulators": "firebase emulators:start --project demo-cateringapp --only auth,firestore",
+    "emulators": "firebase emulators:start --project demo-cateringapp --only auth,firestore,functions,storage",
     "seed:demo": "node scripts/seed-demo.mjs",
-    "test:rules": "node scripts/test-rules.mjs"
+    "test:rules": "node scripts/test-rules.mjs",
+    "postinstall": "npm --prefix functions install --no-audit --no-fund",
+    "test:api": "node scripts/test-api.mjs"
   },
   "dependencies": {
     "@tailwindcss/line-clamp": "^0.4.4",

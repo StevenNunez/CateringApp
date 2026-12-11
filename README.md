@@ -2,7 +2,7 @@
 
 App web para pedidos de catering: los clientes navegan el menú, arman su carrito, agendan el evento (fecha, hora, dirección, personas) y siguen el estado del pedido. Los administradores gestionan productos y pedidos desde un panel con calendario.
 
-**Stack:** React 18, Vite, Tailwind, React Router, Firebase (Auth, Firestore, Storage) y una API en Cloud Functions.
+**Stack:** React 18, Vite, Tailwind, React Router, Firebase (Auth, Firestore, Storage) y una API en Cloud Functions (`functions/`, Node 22 + Express).
 
 ## Requisitos
 
@@ -36,7 +36,9 @@ npm run dev:demo     # terminal 3: la app en modo demo (lee .env.demo)
 
 El script `seed:demo` se niega a correr si no apunta a los emuladores locales, y puede ejecutarse varias veces sin duplicar nada. Los productos demo incluyen uno **sin stock** para probar ese estado.
 
-> **Pendiente:** el código de las Cloud Functions (`functions/`) todavía no está en este repo. En cuanto se agregue, `npm run emulators` también levantará la API (agregar `functions` a `--only`). `.env.demo` ya apunta a `http://127.0.0.1:5001/demo-cateringapp/us-central1/api`.
+`npm run emulators` levanta también la API (`functions/`) y Storage. Para probar la API completa (seguridad, precios, stock, cupos): `npm run test:api`.
+
+**Despliegue a producción:** ver [`docs/DEPLOY.md`](docs/DEPLOY.md).
 
 ## Estructura
 
@@ -48,7 +50,11 @@ src/
   contexts/AuthContext.jsx  sesión y rol del usuario (users/{uid}.role)
   components/            Navbar, CartModal, AdminDashboard, formularios…
   pages/                 Home, Products, Orders, Contact
+functions/               API (Cloud Functions + Express): carrito, pedidos, productos, imágenes
+  src/config.js          horarios de entrega, cupo por horario, anticipación mínima
 scripts/seed-demo.mjs    cuentas y datos demo para los emuladores
+scripts/test-api.mjs     39 pruebas de la API contra el emulador
+scripts/test-rules.mjs   pruebas de las reglas de Firestore
 docs/AUDITORIA.md        auditoría y plan de mejora
 ```
 
