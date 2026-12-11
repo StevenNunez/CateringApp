@@ -3,10 +3,9 @@ import { AuthContext } from '../contexts/AuthContext';
 import { Link, useNavigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import { ShoppingCart, Minus, Plus, Trash2, X, Calendar, Clock, MapPin, Users } from 'lucide-react';
-import { apiFetch, isAuthError } from '../api/client';
+import { getCart, removeFromCart as removeCartLine, setCartQuantity, getAvailableTimes, placeOrder, isAuthError } from '../api/backend';
+import ProductImage from './ProductImage';
 import { formatPrice, parseLocalDate, toLocalDateString } from '../utils/format';
-
-const PLACEHOLDER_IMG = 'https://placehold.co/48x48?text=Producto';
 
 function CartModal({ isOpen, onClose }) {
   const { user, loading: authLoading } = useContext(AuthContext);
@@ -59,8 +58,8 @@ function CartModal({ isOpen, onClose }) {
       }
       setLoading(true);
       try {
-        const data = await apiFetch('/cart');
-        const items = (Array.isArray(data) ? data : [])
+        const data = await getCart();
+        const items = data
           .filter((item) => item.product)
           .map((item) => ({
             id: item.id,
@@ -70,10 +69,7 @@ function CartModal({ isOpen, onClose }) {
               typeof item.product.price === 'number'
                 ? item.product.price
                 : parseFloat(item.product.price) || 0,
-            imageUrl:
-              item.product.imageUrl && item.product.imageUrl.startsWith('http')
-                ? item.product.imageUrl
-                : PLACEHOLDER_IMG,
+            imageUrl: item.product.imageUrl,
             quantity: item.quantity || 1,
           }));
         setCartItems(items);
@@ -100,9 +96,8 @@ function CartModal({ isOpen, onClose }) {
       }
       setLoadingTimes(true);
       try {
-        const data = await apiFetch(`/available-times?date=${encodeURIComponent(eventDate)}`);
+        const times = await getAvailableTimes(eventDate);
         if (cancelled) return;
-        const times = Array.isArray(data) ? data : [];
         setAvailableTimes(times);
         setDeliveryTime(times[0] || '');
       } catch (error) {
@@ -127,7 +122,7 @@ function CartModal({ isOpen, onClose }) {
   const removeFromCart = async (item) => {
     setUpdatingId(item.id);
     try {
-      await apiFetch(`/cart/${item.id}`, { method: 'DELETE' });
+      await removeCartLine(item.id);
       setCartItems((prev) => prev.filter((i) => i.id !== item.id));
       toast.success('Producto eliminado del carrito');
       window.dispatchEvent(new Event('cartUpdated'));
@@ -145,8 +140,7 @@ function CartModal({ isOpen, onClose }) {
     }
     setUpdatingId(item.id);
     try {
-      // PUT fija la cantidad de la línea; POST /cart solo suma unidades.
-      await apiFetch(`/cart/${item.id}`, { method: 'PUT', body: { quantity: newQuantity } });
+      await setCartQuantity(item.id, newQuantity);
       setCartItems((prev) =>
         prev.map((i) => (i.id === item.id ? { ...i, quantity: newQuantity } : i))
       );
@@ -186,10 +180,7 @@ function CartModal({ isOpen, onClose }) {
     try {
       // El servidor arma el pedido desde el carrito guardado y calcula precios,
       // total y usuario: el cliente solo envía los datos del evento.
-      await apiFetch('/orders', {
-        method: 'POST',
-        body: { eventDate, deliveryTime, address: address.trim(), peopleCount: people },
-      });
+      await placeOrder({ eventDate, deliveryTime, address: address.trim(), peopleCount: people });
       setCartItems([]);
       setEventDate('');
       setDeliveryTime('');
@@ -252,8 +243,9 @@ function CartModal({ isOpen, onClose }) {
                     className="flex items-center gap-4 pb-4 border-b border-secondary dark:border-dark-secondary"
                     aria-label={`Producto ${item.name}`}
                   >
-                    <img
+                    <ProductImage
                       src={item.imageUrl}
+                      size="48x48"
                       alt={item.name}
                       className="w-12 h-12 rounded-lg object-cover"
                     />

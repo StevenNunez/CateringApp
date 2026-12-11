@@ -1,85 +1,111 @@
 import { createContext, useState, useEffect, useCallback, useMemo } from 'react';
+import { Hub } from 'aws-amplify/utils';
 import {
-  onAuthStateChanged,
-  signInWithEmailAndPassword,
-  createUserWithEmailAndPassword,
+  signIn,
+  signUp,
+  confirmSignUp,
+  resendSignUpCode,
+  autoSignIn,
   signOut,
-  updateProfile,
-} from 'firebase/auth';
-import { doc, setDoc, getDoc, serverTimestamp } from 'firebase/firestore';
-import { auth, db } from '../firebase';
+  getCurrentUser,
+  fetchAuthSession,
+  fetchUserAttributes,
+} from 'aws-amplify/auth';
 
 export const AuthContext = createContext();
 
-/** Lee el perfil (rol y nombre) desde users/{uid}. */
-async function loadProfile(firebaseUser) {
-  let role = 'user';
-  let name = firebaseUser.displayName || '';
+/** Arma el usuario de la app desde la sesión de Cognito (rol = grupo "admin"). */
+async function loadUser() {
   try {
-    const snap = await getDoc(doc(db, 'users', firebaseUser.uid));
-    if (snap.exists()) {
-      const data = snap.data();
-      role = data.role || 'user';
-      name = name || data.name || '';
-    }
-  } catch (error) {
-    console.error('No se pudo cargar el perfil del usuario:', error);
+    const { userId } = await getCurrentUser();
+    const [session, attrs] = await Promise.all([fetchAuthSession(), fetchUserAttributes()]);
+    const groups = session.tokens?.accessToken?.payload?.['cognito:groups'] || [];
+    return {
+      uid: userId,
+      email: attrs.email,
+      displayName: attrs.name || '',
+      role: groups.includes('admin') ? 'admin' : 'user',
+    };
+  } catch {
+    return null; // sin sesión
   }
-  return {
-    uid: firebaseUser.uid,
-    email: firebaseUser.email,
-    displayName: name,
-    role,
-  };
 }
 
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
 
+  const refresh = useCallback(async () => {
+    const current = await loadUser();
+    setUser(current);
+    return current;
+  }, []);
+
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, async (currentUser) => {
-      setUser(currentUser ? await loadProfile(currentUser) : null);
-      setLoading(false);
+    refresh().finally(() => setLoading(false));
+    const stop = Hub.listen('auth', ({ payload }) => {
+      if (['signedIn', 'signedOut', 'tokenRefresh_failure'].includes(payload.event)) refresh();
     });
-    return () => unsubscribe();
-  }, []);
+    return stop;
+  }, [refresh]);
 
-  const login = useCallback(async (email, password) => {
-    const { user: firebaseUser } = await signInWithEmailAndPassword(auth, email, password);
-    setUser(await loadProfile(firebaseUser));
-  }, []);
+  const login = useCallback(
+    async (email, password) => {
+      // Si quedó una sesión vieja abierta, Amplify no deja iniciar otra.
+      await signOut().catch(() => {});
+      const { nextStep } = await signIn({ username: email.trim(), password });
+      if (nextStep.signInStep === 'CONFIRM_SIGN_UP') {
+        const error = new Error('Cuenta sin verificar');
+        error.name = 'UserNotConfirmedException';
+        throw error;
+      }
+      if (nextStep.signInStep !== 'DONE') {
+        throw new Error(`Paso de inicio de sesión no soportado: ${nextStep.signInStep}`);
+      }
+      return refresh();
+    },
+    [refresh]
+  );
 
+  /** Paso 1 del registro: crea la cuenta y Cognito envía un código al correo. */
   const register = useCallback(async (email, password, name) => {
-    const { user: firebaseUser } = await createUserWithEmailAndPassword(auth, email, password);
-    const cleanName = (name || '').trim();
-    if (cleanName) {
-      await updateProfile(firebaseUser, { displayName: cleanName });
-    }
-    await setDoc(doc(db, 'users', firebaseUser.uid), {
-      email,
-      name: cleanName,
-      role: 'user',
-      createdAt: serverTimestamp(),
+    const { nextStep } = await signUp({
+      username: email.trim(),
+      password,
+      options: { userAttributes: { email: email.trim(), name: (name || '').trim() }, autoSignIn: true },
     });
-    setUser({ uid: firebaseUser.uid, email, displayName: cleanName, role: 'user' });
+    return { needsCode: nextStep.signUpStep === 'CONFIRM_SIGN_UP' };
   }, []);
+
+  /** Paso 2 del registro: valida el código y deja la sesión iniciada. */
+  const confirmRegistration = useCallback(
+    async (email, code, password) => {
+      const { nextStep } = await confirmSignUp({ username: email.trim(), confirmationCode: code.trim() });
+      if (nextStep.signUpStep === 'COMPLETE_AUTO_SIGN_IN') {
+        try {
+          await autoSignIn();
+        } catch {
+          // autoSignIn solo funciona en la misma pestaña del registro; si no, login normal.
+          if (password) await signIn({ username: email.trim(), password });
+        }
+      } else if (password) {
+        await signIn({ username: email.trim(), password });
+      }
+      return refresh();
+    },
+    [refresh]
+  );
+
+  const resendCode = useCallback((email) => resendSignUpCode({ username: email.trim() }), []);
 
   const logout = useCallback(async () => {
-    await signOut(auth);
+    await signOut();
     setUser(null);
   }, []);
 
-  // El SDK de Firebase refresca el token solo cuando está por expirar;
-  // forzar el refresh en cada request (getIdToken(true)) era lento e innecesario.
-  const getIdToken = useCallback(
-    async () => (auth.currentUser ? auth.currentUser.getIdToken() : null),
-    []
-  );
-
   const value = useMemo(
-    () => ({ user, login, register, logout, getIdToken, loading }),
-    [user, login, register, logout, getIdToken, loading]
+    () => ({ user, login, register, confirmRegistration, resendCode, logout, loading }),
+    [user, login, register, confirmRegistration, resendCode, logout, loading]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

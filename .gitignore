@@ -28,3 +28,8 @@ node_modules/
 dist/
 .envfirestore-debug.log
 *-debug.log
+
+# Amplify
+amplify_outputs.json
+.amplify/
+e2e-ui-fallo-*.png

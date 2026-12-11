@@ -1,0 +1,156 @@
+[
+  {
+    "sourceId": "0EbOFx2vUYNVUMbWijWS",
+    "name": "Sandwich de Lomo Saltado",
+    "description": "Un delicioso sándwich elaborado con jugosos trozos de lomo salteados al estilo peruano, mezclados con cebolla morada, pimientos y tomates frescos, salteados al wok con un toque de salsa de soya y especias. Todo esto se sirve caliente dentro de un pan ciabatta crujiente por fuera y suave por dentro, que absorbe los jugos y realza el sabor. Ideal para quienes buscan una fusión entre la intensidad del lomo saltado tradicional y la comodidad de un sándwich gourmet.",
+    "price": 6000,
+    "stock": 72,
+    "category": "Breakfast",
+    "isVegetarian": false,
+    "isCombo": false,
+    "sourceImageUrl": "https://storage.googleapis.com/catering-app-ls.firebasestorage.app/products/1754685632178.jpg"
+  },
+  {
+    "sourceId": "EwIVn5b2dogOmUVcZbER",
+    "name": "Ensalada César Clásica",
+    "description": "Crujiente lechuga romana fresca, crutones dorados al horno, queso parmesano de primera calidad y nuestro aderezo casero cremoso, preparado con el equilibrio perfecto de limón, ajo y un toque especial de anchoas.\nUn clásico irresistible, ideal como entrada o plato principal.",
+    "price": 9000,
+    "stock": 84,
+    "category": "Lunch",
+    "isVegetarian": true,
+    "isCombo": false,
+    "sourceImageUrl": "https://storage.googleapis.com/catering-app-ls.firebasestorage.app/products/1754495806854.jpg"
+  },
+  {
+    "sourceId": "OLAleDXw4mVVr669VF3P",
+    "name": "Arroz Chaufa",
+    "description": "Un clásico de la fusión peruano-china, nuestro Arroz Chaufa está elaborado con arroz graneado y dorado en wok, salteado a la perfección con huevo revuelto, cebollín fresco, jengibre y salsa de soja premium. Se acompaña de trozos jugosos de pollo marinado, tiernos trozos de carne o camarones, según tu preferencia.\nCada bocado es un equilibrio ideal entre textura, sabor y aroma, que despierta tus sentidos y te transporta a los sabores auténticos de la cocina Chifa.",
+    "price": 8000,
+    "stock": 990,
+    "category": "Lunch",
+    "isVegetarian": false,
+    "isCombo": false,
+    "sourceImageUrl": "https://storage.googleapis.com/catering-app-ls.firebasestorage.app/products/1754688102166.jpg"
+  },
+  {
+    "sourceId": "ReOUtLxxPditi3OcKt3W",
+    "name": "Fetuccini a la Huancaína con Lomo Saltado",
+    "description": "Deléitate con la fusión perfecta de la tradición peruana: cremosos fetuccini bañados en una irresistible salsa huancaína, hecha con ají amarillo, queso fresco y leche, coronados con jugosos y tiernos trozos de lomo saltado salteados al estilo tradicional con cebolla, tomate y salsa de soja.\nUna explosión de sabores que combina la suavidad de la pasta con el carácter único de la gastronomía peruana.",
+    "price": 9000,
+    "stock": 50,
+    "category": "Lunch",
+    "isVegetarian": false,
+    "isCombo": false,
+    "sourceImageUrl": "https://storage.googleapis.com/catering-app-ls.firebasestorage.app/products/1754688223156.jpg"
+  },
+  {
+    "sourceId": "USwpqpyN7enVnAMb11JN",
+    "name": "Arroz con Pollo",
+    "description": "Disfruta de un clásico de la cocina peruana, donde el arroz se cocina en un caldo sabroso y aromático con cilantro fresco, ají amarillo y verduras, logrando un color verde vibrante y un sabor inconfundible. Acompañado de tiernos trozos de pollo jugoso y perfectamente sazonado, este plato es una combinación perfecta de tradición y sabor casero.",
+    "price": 8000,
+    "stock": 35,
+    "category": "Lunch",
+    "isVegetarian": false,
+    "isCombo": false,
+    "sourceImageUrl": "https://storage.googleapis.com/catering-app-ls.firebasestorage.app/products/1754688295670.jpg"
+  },
+  {
+    "sourceId": "VTn7lZQTIr6aWKMNMelc",
+    "name": "Hamburguesa",
+    "description": "Hamburguesa casera",
+    "price": 6000,
+    "stock": 97,
+    "category": "Dinner",
+    "isVegetarian": false,
+    "isCombo": false,
+    "sourceImageUrl": "https://storage.googleapis.com/catering-app-ls.firebasestorage.app/products/1754690906632.jpg"
+  },
+  {
+    "sourceId": "WDA77fQxKlAHpWjExPeG",
+    "name": "cocacola",
+    "description": "cocola en lata",
+    "price": 5000,
+    "stock": 992,
+    "category": "Dinner",
+    "isVegetarian": false,
+    "isCombo": false,
+    "sourceImageUrl": "https://storage.googleapis.com/catering-app-ls.firebasestorage.app/products/1754496876033.jpg"
+  },
+  {
+    "sourceId": "YUSkeKfO5KIU6COhrpHC",
+    "name": "Chicha Morada",
+    "description": "Bebida tradicional peruana hecha a base de maíz morado, infusionada con especias como canela y clavo de olor, y endulzada naturalmente. Refrescante, dulce y ligeramente especiada, es la compañera perfecta para cualquier plato, aportando un sabor auténtico y único que te transporta directamente al corazón del Perú.",
+    "price": 3000,
+    "stock": 35,
+    "category": "Beverages",
+    "isVegetarian": false,
+    "isCombo": false,
+    "sourceImageUrl": "https://storage.googleapis.com/catering-app-ls.firebasestorage.app/products/1754493026040.jpg"
+  },
+  {
+    "sourceId": "dZDXVDpvsLaKUGTJoC7Y",
+    "name": "Papa a la Huancaína",
+    "description": "Deliciosas papas sancochadas servidas con una cremosa salsa huancaína, elaborada con ají amarillo, queso fresco y leche, que aporta un sabor suave, ligeramente picante y lleno de tradición peruana. Un clásico irresistible como entrada o acompañamiento, perfecto para abrir el apetito.",
+    "price": 3000,
+    "stock": 86,
+    "category": "Lunch",
+    "isVegetarian": false,
+    "isCombo": false,
+    "sourceImageUrl": "https://storage.googleapis.com/catering-app-ls.firebasestorage.app/products/1754689286231.jpg"
+  },
+  {
+    "sourceId": "gQ9DAMfwzupx47niOh4G",
+    "name": "Sándwich Chacarero",
+    "description": "Un clásico chileno lleno de sabor y frescura: jugosa carne de vacuno a la plancha, acompañada de rodajas de tomate, porotos verdes frescos y un toque de ají verde, todo en un pan suave y crujiente. Ideal para quienes buscan una explosión de texturas y sabores tradicionales en cada bocado.",
+    "price": 6000,
+    "stock": 94,
+    "category": "Breakfast",
+    "isVegetarian": false,
+    "isCombo": false,
+    "sourceImageUrl": "https://storage.googleapis.com/catering-app-ls.firebasestorage.app/products/1754689467932.jpg"
+  },
+  {
+    "sourceId": "hPz7OEmXiq36lr9S49bk",
+    "name": "Ceviche Peruano",
+    "description": "Fresco y vibrante, nuestro ceviche peruano combina trozos de pescado blanco marinado en jugo de limón fresco, mezclado con cebolla morada, cilantro, ají y un toque de sal. Acompañado de camote dulce y choclo tierno, es un plato que captura la esencia del mar y la tradición peruana en cada bocado.",
+    "price": 15000,
+    "stock": 995,
+    "category": "Lunch",
+    "isVegetarian": false,
+    "isCombo": false,
+    "sourceImageUrl": "https://storage.googleapis.com/catering-app-ls.firebasestorage.app/products/1754513163225.jpg"
+  },
+  {
+    "sourceId": "hdD8aB3ZJjRxxj8XhpHM",
+    "name": "Caldo de Gallina",
+    "description": "Sabor tradicional y reconfortante en cada cucharada. Nuestro caldo de gallina peruano se prepara con pollo de campo, fideos finos, huevo duro y hierbas frescas, creando un plato nutritivo y lleno de calidez ideal para cualquier ocasión. Perfecto para quienes buscan un toque casero y auténtico.",
+    "price": 8000,
+    "stock": 99,
+    "category": "Dinner",
+    "isVegetarian": false,
+    "isCombo": false,
+    "sourceImageUrl": "https://storage.googleapis.com/catering-app-ls.firebasestorage.app/products/1754689627511.jpg"
+  },
+  {
+    "sourceId": "vv0vSgkS9WbGKq8AyOMx",
+    "name": "Pollo Crispy",
+    "description": "Pollo crujiente",
+    "price": 8000,
+    "stock": 50,
+    "category": "Lunch",
+    "isVegetarian": false,
+    "isCombo": false,
+    "sourceImageUrl": "https://storage.googleapis.com/catering-app-ls.firebasestorage.app/products/1754690960453.jpg"
+  },
+  {
+    "sourceId": "yK3BZ7fsV6CTA0Wlymem",
+    "name": "Pollo Crispy",
+    "description": "Pollo Crispy",
+    "price": 6000,
+    "stock": 98,
+    "category": "Lunch",
+    "isVegetarian": false,
+    "isCombo": false,
+    "sourceImageUrl": "https://storage.googleapis.com/catering-app-ls.firebasestorage.app/products/1754676812692.jpg"
+  }
+]

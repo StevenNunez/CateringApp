@@ -1,16 +1,24 @@
 
 import { useState, useEffect, useContext } from 'react';
 import { AuthContext } from '../contexts/AuthContext';
-import { collection, getDocs } from 'firebase/firestore';
-import { db } from '../firebase';
 import { toast } from 'react-toastify';
 import { useNavigate, Link } from 'react-router-dom';
 import { Calendar as CalendarIcon, ShoppingCart, X, Check, Trash2 } from 'lucide-react';
 import Calendar from 'react-calendar';
 import 'react-calendar/dist/Calendar.css';
-import { apiFetch, isAuthError } from '../api/client';
+import {
+  listProducts,
+  listOrders,
+  createProduct,
+  updateProduct,
+  deleteProduct,
+  updateOrderStatus,
+  uploadProductImage,
+  isAuthError,
+} from '../api/backend';
 import { formatPrice, formatDate, isSameDay, sortByCreatedAtDesc } from '../utils/format';
 import { ORDER_STATUSES, getStatusText, getStatusColor } from '../constants/orderStatus';
+import ProductImage from './ProductImage';
 
 function AdminDashboard() {
   const { user } = useContext(AuthContext);
@@ -51,15 +59,12 @@ function AdminDashboard() {
     try {
       setLoading(true);
       setError(null);
-      const [productsSnapshot, ordersData] = await Promise.all([
-        getDocs(collection(db, 'products')),
-        apiFetch('/orders'),
-      ]);
-      setProducts(productsSnapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() })));
-      setOrders(sortByCreatedAtDesc(Array.isArray(ordersData) ? ordersData : []));
+      const [productsData, ordersData] = await Promise.all([listProducts(), listOrders()]);
+      setProducts(productsData);
+      setOrders(sortByCreatedAtDesc(ordersData));
     } catch (error) {
       console.error('Error al cargar datos:', error);
-      if (isAuthError(error) || error.status === 403) {
+      if (isAuthError(error)) {
         toast.info('No tienes permiso o la sesión expiró. Inicia sesión nuevamente.');
         navigate('/login');
         return;
@@ -75,21 +80,11 @@ function AdminDashboard() {
     if (!imageFile) return form.imageUrl || null;
     setUploading(true);
     try {
-      const reader = new FileReader();
-      const imageBase64 = await new Promise((resolve, reject) => {
-        reader.onload = () => resolve(reader.result);
-        reader.onerror = () => reject(new Error('No se pudo leer el archivo'));
-        reader.readAsDataURL(imageFile);
-      });
-      const data = await apiFetch('/upload-image', {
-        method: 'POST',
-        body: { image: imageBase64 },
-      });
-      return data?.imageUrl || null;
+      return await uploadProductImage(imageFile);
     } catch (error) {
       console.error('Error uploading image:', error);
       setError('Error al subir la imagen: ' + error.message);
-      toast.error('Error al subir la imagen');
+      toast.error('Error al subir la imagen: ' + error.message);
       return null;
     } finally {
       setUploading(false);
@@ -106,23 +101,24 @@ function AdminDashboard() {
       if (!imageUrl) return;
     }
 
-    const path = editingId ? `/products/${editingId}` : '/products';
-    const method = editingId ? 'PUT' : 'POST';
+    const input = {
+      name: form.name.trim(),
+      price: Math.max(0, Math.round(Number(form.price) || 0)),
+      description: form.description,
+      stock: Math.max(0, parseInt(form.stock, 10) || 0),
+      imageUrl: imageUrl || null,
+      category: form.category || 'Breakfast',
+      isVegetarian: form.isVegetarian,
+      isCombo: form.isCombo,
+    };
+    if (!input.name) {
+      setError('El nombre es obligatorio');
+      return;
+    }
 
     try {
-      await apiFetch(path, {
-        method,
-        body: {
-          name: form.name,
-          price: parseFloat(form.price) || 0,
-          description: form.description,
-          stock: parseInt(form.stock) || 0,
-          imageUrl: imageUrl || 'https://placehold.co/400x300?text=Producto',
-          category: form.category || 'Sin categoría',
-          isVegetarian: form.isVegetarian,
-          isCombo: form.isCombo,
-        },
-      });
+      if (editingId) await updateProduct(editingId, input);
+      else await createProduct(input);
       setForm({
         name: '',
         price: '',
@@ -162,7 +158,7 @@ function AdminDashboard() {
 
   const handleDelete = async (productId) => {
     try {
-      await apiFetch(`/products/${productId}`, { method: 'DELETE' });
+      await deleteProduct(productId);
       fetchData();
       toast.success('Producto eliminado');
       setShowDeleteConfirm(null);
@@ -175,7 +171,7 @@ function AdminDashboard() {
 
   const handleUpdateStatus = async (orderId, newStatus) => {
     try {
-      await apiFetch(`/orders/${orderId}`, { method: 'PUT', body: { status: newStatus } });
+      await updateOrderStatus(orderId, newStatus);
       setOrders((prev) =>
         prev.map((order) =>
           order.id === orderId ? { ...order, status: newStatus } : order
@@ -397,7 +393,7 @@ function AdminDashboard() {
                 )}
               </div>
               {form.imageUrl && (
-                <img
+                <ProductImage
                   src={form.imageUrl}
                   alt="Vista previa"
                   className="w-32 h-32 object-cover rounded-lg mt-2 col-span-full"
@@ -461,8 +457,8 @@ function AdminDashboard() {
                   key={product.id}
                   className="bg-background dark:bg-dark-background rounded-lg shadow-md p-6 hover:shadow-lg transition-shadow duration-300"
                 >
-                  <img
-                    src={product.imageUrl || 'https://placehold.co/400x300?text=Producto'}
+                  <ProductImage
+                    src={product.imageUrl}
                     alt={product.name}
                     className="w-full h-48 object-cover rounded-lg mb-4"
                   />
@@ -641,12 +637,9 @@ function AdminDashboard() {
                         {order.items && order.items.length > 0 ? (
                           order.items.map((item, index) => (
                             <li key={index} className="flex items-center gap-2">
-                              <img
-                                src={
-                                  item.imageUrl && item.imageUrl.startsWith('http')
-                                    ? item.imageUrl
-                                    : 'https://placehold.co/48x48?text=Producto'
-                                }
+                              <ProductImage
+                                src={item.imageUrl}
+                                size="48x48"
                                 alt={item.name || 'Producto'}
                                 className="w-12 h-12 rounded-lg object-cover"
                               />

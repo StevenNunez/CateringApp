@@ -1,0 +1,99 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >
+  CateringApp - permite que GitHub Actions (solo del repo StevenNunez/CateringApp)
+  despliegue y pruebe la app en AWS Amplify, sin llaves de acceso guardadas.
+
+Parameters:
+  GitHubRepo:
+    Type: String
+    Default: StevenNunez/CateringApp
+    Description: Repositorio (owner/nombre) autorizado a asumir el rol.
+
+Resources:
+  GitHubOIDCProvider:
+    Type: AWS::IAM::OIDCProvider
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList:
+        - sts.amazonaws.com
+
+  GitHubActionsRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: CateringAppGitHubActions
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Ref GitHubOIDCProvider
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+              StringLike:
+                token.actions.githubusercontent.com:sub: !Sub repo:${GitHubRepo}:ref:refs/heads/aws-*
+      ManagedPolicyArns:
+        # Política administrada por AWS para desplegar backends de Amplify Gen 2.
+        - arn:aws:iam::aws:policy/AmplifyBackendDeployFullAccess
+      Policies:
+        - PolicyName: CateringAppPipeline
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              # Leer el estado y los logs de los builds de Amplify Hosting,
+              # crear la rama de producción y fijar la regla de rutas de la SPA.
+              - Effect: Allow
+                Action:
+                  - amplify:Get*
+                  - amplify:List*
+                  - amplify:CreateBranch
+                  - amplify:UpdateBranch
+                  - amplify:UpdateApp
+                  - amplify:StartJob
+                Resource: '*'
+              # Encontrar las tablas de DynamoDB de cada ambiente.
+              - Effect: Allow
+                Action:
+                  - appsync:ListGraphqlApis
+                  - appsync:GetGraphqlApi
+                Resource: '*'
+              # Crear y administrar las cuentas demo en Cognito.
+              - Effect: Allow
+                Action:
+                  - cognito-idp:AdminCreateUser
+                  - cognito-idp:AdminSetUserPassword
+                  - cognito-idp:AdminAddUserToGroup
+                  - cognito-idp:AdminGetUser
+                  - cognito-idp:AdminDeleteUser
+                  - cognito-idp:ListUserPools
+                  - cognito-idp:ListUsers
+                Resource: '*'
+              # Cargar datos demo, migrar productos y limpiar lo que dejan las pruebas.
+              - Effect: Allow
+                Action:
+                  - dynamodb:BatchWriteItem
+                  - dynamodb:PutItem
+                  - dynamodb:GetItem
+                  - dynamodb:UpdateItem
+                  - dynamodb:DeleteItem
+                  - dynamodb:Query
+                  - dynamodb:Scan
+                  - dynamodb:DescribeTable
+                  - dynamodb:ListTables
+                Resource: '*'
+              # Copiar las imágenes de los productos al bucket de S3 de cada ambiente.
+              - Effect: Allow
+                Action:
+                  - s3:PutObject
+                  - s3:GetObject
+                  - s3:ListBucket
+                Resource:
+                  - arn:aws:s3:::amplify-*
+                  - arn:aws:s3:::amplify-*/*
+
+Outputs:
+  RoleArn:
+    Description: Copia este valor en GitHub como variable AWS_ROLE_ARN.
+    Value: !GetAtt GitHubActionsRole.Arn

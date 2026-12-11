@@ -1,0 +1,76 @@
+name: AWS Amplify
+
+# aws-dev  → pruebas → verifica el ambiente de desarrollo → promueve a aws-main
+# aws-main → verifica el ambiente de producción
+# Amplify Hosting construye y despliega cada rama por su cuenta (amplify.yml);
+# este flujo prueba el código, espera ese build y prueba la app desplegada.
+on:
+  push:
+    branches: [aws-dev, aws-main, 'claude/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aws-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    name: Pruebas de código
+    runs-on: ubuntu-latest
+    services:
+      dynamodb:
+        image: amazon/dynamodb-local:latest
+        ports: ['8000:8000']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm install --no-audit --no-fund
+      - name: Tipos del backend
+        run: npm run typecheck:backend
+      - name: Pruebas de la lógica de pedidos (DynamoDB Local)
+        run: npm run test:unit
+      - name: Build del frontend
+        run: cp scripts/fixtures/amplify_outputs.sample.json amplify_outputs.json && npm run build
+
+  verify:
+    name: Verificar ${{ github.ref_name }}
+    needs: test
+    if: startsWith(github.ref_name, 'aws-') && vars.AMPLIFY_APP_ID != '' && vars.AWS_ROLE_ARN != ''
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/aws-verify.yml
+    with:
+      branch: ${{ github.ref_name }}
+    secrets: inherit
+
+  promote:
+    name: Promover a producción (aws-main)
+    needs: verify
+    if: github.ref_name == 'aws-dev'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Avanzar aws-main a este commit (solo fast-forward)
+        run: git push origin "HEAD:refs/heads/aws-main"
+
+  verify-main:
+    name: Verificar aws-main
+    needs: promote
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/aws-verify.yml
+    with:
+      branch: aws-main
+    secrets: inherit

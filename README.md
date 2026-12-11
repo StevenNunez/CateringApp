@@ -2,75 +2,74 @@
 
 App web para pedidos de catering: los clientes navegan el menú, arman su carrito, agendan el evento (fecha, hora, dirección, personas) y siguen el estado del pedido. Los administradores gestionan productos y pedidos desde un panel con calendario.
 
-**Stack:** React 18, Vite, Tailwind, React Router, Firebase (Auth, Firestore, Storage) y una API en Cloud Functions (`functions/`, Node 22 + Express).
+**Stack:** React 18, Vite, Tailwind, React Router y **AWS Amplify Gen 2**:
 
-## Requisitos
+- Cognito para el login, con el grupo `admin`.
+- AppSync + DynamoDB para los datos.
+- Lambda para crear pedidos y calcular horarios.
+- S3 para las imágenes.
+- Amplify Hosting para el sitio.
 
-- Node 20 o superior
-- Java 11 o superior (solo para los emuladores de Firebase del entorno demo)
+La configuración paso a paso de la cuenta de AWS está en [`docs/AWS.md`](docs/AWS.md).
 
-## Correr contra el proyecto real
+## Ambientes
+
+| Ambiente | Rama | Datos |
+|---|---|---|
+| Desarrollo | `aws-dev` | backend propio, con cuentas demo de cliente y de admin |
+| Producción | `aws-main` | backend propio, solo con la cuenta demo de cliente |
+
+Cada push a `aws-dev` hace todo esto automáticamente (`.github/workflows/aws.yml`):
+
+1. Corre las pruebas.
+2. Espera el build de Amplify.
+3. Crea las cuentas demo y migra los productos.
+4. Prueba la API y la interfaz desplegadas con la cuenta demo.
+5. Si todo pasa, **promueve a `aws-main`** y repite las pruebas allí.
+
+Las cuentas demo son `demo@cateringapp.test` (cliente) y `admin-demo@cateringapp.test` (admin, solo en desarrollo). Su contraseña es el secreto de GitHub `DEMO_PASSWORD`; no está en el código.
+
+## Desarrollo local
 
 ```bash
 npm install
-cp .env.example .env.local   # completa las variables VITE_FIREBASE_* y VITE_API_URL
+npm run test:unit          # lógica de pedidos contra DynamoDB Local (puerto 8000)
+npm run typecheck:backend  # tipos de amplify/
+```
+
+Para que el frontend local use el backend de desarrollo, descarga sus outputs (necesitas credenciales de AWS) y arranca Vite:
+
+```bash
+npx ampx generate outputs --app-id <APP_ID> --branch aws-dev
 npm run dev
 ```
 
-## Entorno demo (recomendado para probar)
-
-Todas las pruebas se hacen con **cuentas demo** en los **emuladores locales de Firebase**, así nunca se tocan los datos reales.
-
-```bash
-npm install
-npm run emulators    # terminal 1: Auth + Firestore emulados (UI en http://127.0.0.1:4000)
-npm run seed:demo    # terminal 2: crea las cuentas demo y los productos de ejemplo
-npm run test:rules   # (opcional) verifica las reglas de Firestore
-npm run dev:demo     # terminal 3: la app en modo demo (lee .env.demo)
-```
-
-| Rol | Correo | Contraseña |
-|---|---|---|
-| Cliente | `demo@cateringapp.test` | `Demo1234!` |
-| Admin | `admin.demo@cateringapp.test` | `Demo1234!` |
-
-El script `seed:demo` se niega a correr si no apunta a los emuladores locales, y puede ejecutarse varias veces sin duplicar nada. Los productos demo incluyen uno **sin stock** para probar ese estado.
-
-`npm run emulators` levanta también la API (`functions/`) y Storage. Para probar la API completa (seguridad, precios, stock, cupos): `npm run test:api`.
-
-**Despliegue a producción:** ver [`docs/DEPLOY.md`](docs/DEPLOY.md).
+Para solo compilar, sin backend: `cp scripts/fixtures/amplify_outputs.sample.json amplify_outputs.json && npm run build`.
 
 ## Estructura
 
 ```
+amplify/
+  auth/ data/ storage/   Cognito, modelo de datos con reglas de acceso, bucket S3
+  functions/place-order/ crea el pedido en una transacción (precios, stock, cupo, carrito)
+  functions/available-times/  horarios disponibles por fecha
+  functions/shared/config.ts  horarios de entrega, cupo por horario, anticipación mínima
+  seed/products.json     catálogo migrado desde Firestore
 src/
-  api/client.js          cliente único de la API (token, errores, VITE_API_URL)
+  api/backend.js         ÚNICA capa de datos del frontend (la usan también las pruebas E2E)
+  contexts/AuthContext.jsx  sesión, rol (grupo admin) y registro con código de verificación
   utils/format.js        formato de precios y fechas (ver nota sobre zonas horarias)
-  constants/orderStatus.js  estados de pedido (texto y color)
-  contexts/AuthContext.jsx  sesión y rol del usuario (users/{uid}.role)
-  components/            Navbar, CartModal, AdminDashboard, formularios…
-  pages/                 Home, Products, Orders, Contact
-functions/               API (Cloud Functions + Express): carrito, pedidos, productos, imágenes
-  src/config.js          horarios de entrega, cupo por horario, anticipación mínima
-scripts/seed-demo.mjs    cuentas y datos demo para los emuladores
-scripts/test-api.mjs     39 pruebas de la API contra el emulador
-scripts/test-rules.mjs   pruebas de las reglas de Firestore
+  components/ pages/     pantallas
+scripts/aws/             preparación del ambiente y pruebas E2E que corren en GitHub Actions
+aws/github-oidc-role.yaml  rol de AWS para GitHub Actions (OIDC, sin llaves)
 docs/AUDITORIA.md        auditoría y plan de mejora
 ```
 
 **Fechas:** `eventDate` se guarda como `"YYYY-MM-DD"`. Nunca uses `new Date("YYYY-MM-DD")`, porque lo interpreta en UTC y en Chile muestra el día anterior. Usa `parseLocalDate`, `formatDate` o `isSameDay` de `src/utils/format.js`.
 
-## Reglas de Firestore
-
-`firestore.rules` está versionado en el repo. Para probarlo en el emulador:
-
-```bash
-npm run emulators                       # terminal 1
-npm run seed:demo && npm run test:rules # terminal 2
-```
-
-Para desplegarlo a producción: `npx firebase deploy --only firestore:rules --project catering-app-ls`.
-
 ## Crear un administrador real
 
-En Firestore, edita el documento `users/{uid}` del usuario y cambia `role` a `"admin"`.
+En la consola de AWS:
+
+1. Abre Cognito y entra al *User pool* del ambiente.
+2. Ve a *Groups → admin → Add user to group*.

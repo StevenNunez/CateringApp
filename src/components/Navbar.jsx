@@ -5,7 +5,7 @@ import { AuthContext } from '../contexts/AuthContext';
 import { ShoppingCart, Menu, X } from 'lucide-react';
 import { toast } from 'react-toastify';
 import CartModal from './CartModal';
-import { apiFetch } from '../api/client';
+import { getCartCount } from '../api/backend';
 
 function Navbar() {
   const { user, logout } = useContext(AuthContext);
@@ -21,9 +21,7 @@ function Navbar() {
         return;
       }
       try {
-        const data = await apiFetch('/cart');
-        const items = Array.isArray(data) ? data : [];
-        setCartCount(items.reduce((sum, item) => sum + (item.quantity || 1), 0));
+        setCartCount(await getCartCount());
       } catch (error) {
         // El contador es secundario: no molestamos al usuario con un toast.
         console.error('Error fetching cart count:', error);
