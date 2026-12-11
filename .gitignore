@@ -28,3 +28,7 @@ node_modules/
 dist/
 .envfirestore-debug.log
 *-debug.log
+
+# Amplify
+amplify_outputs.json
+.amplify/

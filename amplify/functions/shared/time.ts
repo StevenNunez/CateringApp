@@ -1,7 +1,7 @@
-import { TIME_ZONE } from './config.js';
+import { TIME_ZONE } from './config';
 
-/** Fecha y hora actuales en la zona del negocio: { date: "YYYY-MM-DD", minutes: 0..1439 }. */
-export function nowInBusinessTz(now = new Date()) {
+/** Fecha y minutos actuales en la zona del negocio. */
+export function nowInBusinessTz(now = new Date()): { date: string; minutes: number } {
   const parts = Object.fromEntries(
     new Intl.DateTimeFormat('en-CA', {
       timeZone: TIME_ZONE,
@@ -21,13 +21,14 @@ export function nowInBusinessTz(now = new Date()) {
   };
 }
 
-export const slotToMinutes = (slot) => {
+export const slotToMinutes = (slot: string): number => {
   const [h, m] = slot.split(':').map(Number);
   return h * 60 + m;
 };
 
 /** true si "YYYY-MM-DD" es una fecha real del calendario. */
-export function isValidDateString(value) {
+export function isValidDateString(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
   if (!m) return false;
   const [y, mo, d] = m.slice(1).map(Number);
