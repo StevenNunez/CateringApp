@@ -4,7 +4,7 @@ Proyecto Firebase: `catering-app-ls`. Hay dos partes, y la primera se puede hace
 
 ---
 
-## Parte 1 — Reglas de Firestore (5 minutos, desde el navegador)
+## Parte 1 — Reglas de Firestore ✅ (publicadas y verificadas con la cuenta demo el 11-12-2026)
 
 Cierra el agujero que permite a cualquier usuario hacerse admin.
 
@@ -27,31 +27,34 @@ La API anterior responde 503. La carpeta `functions/` de este repo es una API nu
 
 Está probada con 39 casos (`npm run test:api`) y con la app completa en el emulador.
 
-### Requisitos (una sola vez)
+### Deploy automático con GitHub Actions (recomendado)
 
-- Node 22 y Git en tu computador.
-- El proyecto en el **plan Blaze**, porque Cloud Functions lo exige. Revísalo en <https://console.firebase.google.com/project/catering-app-ls/usage/details>. La API anterior ya usaba Functions, así que probablemente ya lo esté.
+El workflow `.github/workflows/firebase.yml` corre en GitHub y no necesita tu computador. En cada push que toque la API o las reglas:
+1. Levanta los emuladores y corre las pruebas de reglas y las 39 pruebas de la API con las cuentas demo.
+2. Si todo pasa, despliega `functions`, `firestore:rules` y `storage` en `catering-app-ls`. Si la función `api` vieja es de 1ª generación, primero la borra, porque no se puede convertir.
+3. Hace una prueba de humo: la API sin token debe responder 401.
 
-### Pasos
+**Configuración única, desde el navegador (unos 5 minutos):**
+
+1. **Crear una cuenta de servicio:** entra a <https://console.cloud.google.com/iam-admin/serviceaccounts/create?project=catering-app-ls>.
+   - Nombre: `github-deploy`. Pulsa *Crear y continuar*.
+   - Agrega estos roles: **Editor**, **Administrador de Cloud Functions**, **Administrador de Cloud Run** y **Usuario de cuenta de servicio**. Pulsa *Listo*.
+2. **Crear la llave:** en la lista, abre `github-deploy` → pestaña **Claves** → *Agregar clave* → *Crear clave nueva* → **JSON**. Se descarga un archivo `.json`.
+3. **Guardarla en GitHub:** entra a <https://github.com/StevenNunez/CateringApp/settings/secrets/actions/new>.
+   - Name: `FIREBASE_SERVICE_ACCOUNT`.
+   - Secret: abre el `.json` con un bloc de notas, copia **todo** su contenido y pégalo. Pulsa *Add secret*.
+4. **Borra el archivo `.json`** de tu computador. Ya quedó guardado en GitHub, cifrado.
+5. Avísale a Claude: él relanza el workflow y verifica producción con la cuenta demo.
+
+> **Plan Blaze:** Cloud Functions lo exige. La API anterior ya usaba Functions, así que probablemente ya lo esté. Si no, el deploy fallará con un mensaje claro. Puedes revisarlo en <https://console.firebase.google.com/project/catering-app-ls/usage/details>.
+
+### Alternativa manual (desde un computador)
 
 ```bash
-git clone https://github.com/StevenNunez/CateringApp.git
-cd CateringApp
-git checkout claude/upbeat-goldberg-rguvy9   # o main, si ya hiciste merge
-npm install                                  # también instala functions/
+git clone https://github.com/StevenNunez/CateringApp.git && cd CateringApp
+npm install
 npx firebase login
-```
-
-**¿La función `api` actual es de 1ª generación?** Revísalo en <https://console.firebase.google.com/project/catering-app-ls/functions>.
-- Si en la columna de versión dice **1st gen**, bórrala antes. Firebase no permite convertirla:
-  ```bash
-  npx firebase functions:delete api --region us-central1
-  ```
-- Si dice **2nd gen**, no hace falta borrarla.
-
-Despliega la API y las reglas (la parte 1 también queda incluida aquí):
-
-```bash
+# si la función api es "1st gen": npx firebase functions:delete api --region us-central1
 npx firebase deploy --only functions,firestore:rules,storage
 ```
 
@@ -59,12 +62,7 @@ npx firebase deploy --only functions,firestore:rules,storage
 
 El frontend también cambió: ahora el +/− del carrito usa `PUT /cart/:id`. Hay que publicarlo **junto con** la API.
 
-- **Si está en Firebase Hosting:** crea `.env.production.local` con los mismos valores de `.env.example` (los `VITE_FIREBASE_*` de tu proyecto) y luego:
-  ```bash
-  npm run build
-  npx firebase deploy --only hosting
-  ```
-- **Si está en Vercel:** carga las variables `VITE_FIREBASE_*` y `VITE_API_URL` en *Project Settings → Environment Variables*, y haz merge de la rama a la rama que Vercel publica.
+El frontend está en **Vercel** (`catering-app-xi.vercel.app`), que publica automáticamente la rama `master`. Las variables `VITE_FIREBASE_*` ya están cargadas allí, así que basta con hacer merge de la rama a `master`.
 
 ### Después del deploy
 
