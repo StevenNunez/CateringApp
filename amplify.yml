@@ -1,0 +1,29 @@
+# Build de AWS Amplify Hosting (una corrida por rama: aws-dev, aws-main).
+# 1) backend: despliega Cognito/AppSync/DynamoDB/Lambda/S3 de ESA rama y
+#    genera amplify_outputs.json; 2) frontend: compila Vite con esos outputs.
+version: 1
+backend:
+  phases:
+    preBuild:
+      commands:
+        - nvm install 20 && nvm use 20
+    build:
+      commands:
+        - npm ci --cache .npm --prefer-offline --no-audit --no-fund
+        - npx ampx pipeline-deploy --branch $AWS_BRANCH --app-id $AWS_APP_ID
+frontend:
+  phases:
+    preBuild:
+      commands:
+        - nvm use 20
+    build:
+      commands:
+        - npm run build
+  artifacts:
+    baseDirectory: dist
+    files:
+      - '**/*'
+  cache:
+    paths:
+      - .npm/**/*
+      - node_modules/**/*

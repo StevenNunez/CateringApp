@@ -43,14 +43,21 @@ Resources:
             Version: '2012-10-17'
             Statement:
               # Leer el estado y los logs de los builds de Amplify Hosting,
-              # y crear la rama de producción.
+              # crear la rama de producción y fijar la regla de rutas de la SPA.
               - Effect: Allow
                 Action:
                   - amplify:Get*
                   - amplify:List*
                   - amplify:CreateBranch
                   - amplify:UpdateBranch
+                  - amplify:UpdateApp
                   - amplify:StartJob
+                Resource: '*'
+              # Encontrar las tablas de DynamoDB de cada ambiente.
+              - Effect: Allow
+                Action:
+                  - appsync:ListGraphqlApis
+                  - appsync:GetGraphqlApi
                 Resource: '*'
               # Crear y administrar las cuentas demo en Cognito.
               - Effect: Allow
@@ -63,15 +70,28 @@ Resources:
                   - cognito-idp:ListUserPools
                   - cognito-idp:ListUsers
                 Resource: '*'
-              # Cargar datos demo y migrar productos a DynamoDB.
+              # Cargar datos demo, migrar productos y limpiar lo que dejan las pruebas.
               - Effect: Allow
                 Action:
                   - dynamodb:BatchWriteItem
                   - dynamodb:PutItem
+                  - dynamodb:GetItem
+                  - dynamodb:UpdateItem
+                  - dynamodb:DeleteItem
+                  - dynamodb:Query
                   - dynamodb:Scan
                   - dynamodb:DescribeTable
                   - dynamodb:ListTables
                 Resource: '*'
+              # Copiar las imágenes de los productos al bucket de S3 de cada ambiente.
+              - Effect: Allow
+                Action:
+                  - s3:PutObject
+                  - s3:GetObject
+                  - s3:ListBucket
+                Resource:
+                  - arn:aws:s3:::amplify-*
+                  - arn:aws:s3:::amplify-*/*
 
 Outputs:
   RoleArn:

@@ -32,3 +32,4 @@ dist/
 # Amplify
 amplify_outputs.json
 .amplify/
+e2e-ui-fallo-*.png

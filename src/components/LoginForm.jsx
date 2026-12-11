@@ -4,6 +4,7 @@ import { useNavigate, Link } from 'react-router-dom';
 import { AuthContext } from '../contexts/AuthContext';
 import { toast } from 'react-toastify';
 import { LogIn } from 'lucide-react';
+import { authErrorMessage } from '../utils/authErrors';
 
 function LoginForm() {
   const { login } = useContext(AuthContext);
@@ -23,19 +24,11 @@ function LoginForm() {
       toast.success('¡Inicio de sesión exitoso!');
       navigate('/');
     } catch (err) {
-      console.error('Error logging in:', err);
-      let errorMessage = 'Error al iniciar sesión';
-      if (err.code === 'auth/invalid-email') {
-        errorMessage = 'Correo electrónico inválido';
-      } else if (
-        ['auth/invalid-credential', 'auth/user-not-found', 'auth/wrong-password'].includes(err.code)
-      ) {
-        // Firebase ya no distingue usuario inexistente de contraseña incorrecta.
-        errorMessage = 'Correo o contraseña incorrectos';
-      } else if (err.code === 'auth/too-many-requests') {
-        errorMessage = 'Demasiados intentos. Espera unos minutos e inténtalo de nuevo.';
-      } else if (err.code === 'auth/network-request-failed') {
-        errorMessage = 'Sin conexión. Revisa tu internet.';
+      const errorMessage = authErrorMessage(err, 'Error al iniciar sesión');
+      if (err?.name === 'UserNotConfirmedException') {
+        toast.info(errorMessage);
+        navigate('/signup', { state: { email, step: 'code' } });
+        return;
       }
       setError(errorMessage);
       toast.error(errorMessage);
@@ -108,7 +101,7 @@ function LoginForm() {
         </form>
         <p className="text-center text-muted dark:text-dark-muted mt-6">
           ¿No tienes cuenta?{' '}
-          <Link to="/register" className="text-primary dark:text-dark-primary hover:underline">
+          <Link to="/signup" className="text-primary dark:text-dark-primary hover:underline">
             Regístrate
           </Link>
         </p>

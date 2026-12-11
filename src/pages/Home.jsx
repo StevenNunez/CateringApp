@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { ChefHat, UtensilsCrossed, PartyPopper } from 'lucide-react';
 import { useProducts } from '../hooks/useProducts';
 import { formatPrice } from '../utils/format';
+import ProductImage from '../components/ProductImage';
 
 function Home() {
   const { products, loading, error } = useProducts(3);
@@ -129,12 +130,8 @@ function Home() {
                     role="region"
                     aria-label={`Producto ${product.name}`}
                   >
-                    <img
-                      src={
-                        product.imageUrl && product.imageUrl.startsWith('http')
-                          ? product.imageUrl
-                          : 'https://placehold.co/400x300?text=Producto'
-                      }
+                    <ProductImage
+                      src={product.imageUrl}
                       alt={product.name}
                       className="w-full h-56 object-cover transition-transform duration-300 hover:scale-105"
                     />

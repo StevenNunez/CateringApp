@@ -1,0 +1,79 @@
+name: Verificar ambiente AWS
+
+on:
+  workflow_call:
+    inputs:
+      branch:
+        type: string
+        required: true
+
+jobs:
+  verify:
+    name: Desplegado y probado (${{ inputs.branch }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      APP_ID: ${{ vars.AMPLIFY_APP_ID }}
+      BRANCH: ${{ inputs.branch }}
+      COMMIT: ${{ github.sha }}
+      AWS_REGION: ${{ vars.AWS_REGION || 'us-east-1' }}
+      DEMO_PASSWORD: ${{ secrets.DEMO_PASSWORD }}
+      # Admin demo solo en desarrollo: en producción no existe.
+      DEMO_ADMIN: ${{ inputs.branch == 'aws-dev' && 'true' || 'false' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+
+      - name: Revisar el secreto DEMO_PASSWORD
+        run: |
+          if [ -z "$DEMO_PASSWORD" ]; then
+            echo "::error::Falta el secreto DEMO_PASSWORD en GitHub (ver docs/AWS.md, paso 4)"; exit 1
+          fi
+
+      - name: Credenciales de AWS (OIDC, sin llaves guardadas)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Regla de rutas de la SPA (React Router)
+        run: |
+          aws amplify update-app --app-id "$APP_ID" --custom-rules '[{"source":"</^[^.]+$|\\.(?!(css|gif|ico|jpg|jpeg|js|png|txt|svg|woff|woff2|ttf|map|json|webp)$)([^.]+$)/>","target":"/index.html","status":"200"}]' >/dev/null
+
+      - name: Esperar el build de Amplify
+        env:
+          STAGE: ${{ inputs.branch == 'aws-main' && 'PRODUCTION' || 'DEVELOPMENT' }}
+        run: scripts/aws/wait-amplify-job.sh
+
+      - name: Outputs del backend desplegado
+        run: npx ampx generate outputs --app-id "$APP_ID" --branch "$BRANCH"
+
+      - name: Cuentas demo y migración de productos
+        run: node scripts/aws/seed.mjs
+
+      - name: Pruebas end-to-end de la API (cuenta demo)
+        run: node scripts/aws/e2e-api.mjs
+
+      - name: URL del sitio
+        run: echo "BASE_URL=https://${BRANCH}.$(aws amplify get-app --app-id "$APP_ID" --query app.defaultDomain --output text)" >> "$GITHUB_ENV"
+
+      - name: Pruebas de la interfaz en el navegador (cuenta demo)
+        run: |
+          npx playwright install --with-deps chromium
+          node scripts/aws/e2e-ui.mjs
+
+      - name: Capturas de los fallos
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: capturas-${{ inputs.branch }}
+          path: e2e-ui-fallo-*.png
+          if-no-files-found: ignore
+
+      - name: Resumen
+        if: success()
+        run: echo "### ✅ ${BRANCH} desplegado y probado → ${BASE_URL}" >> "$GITHUB_STEP_SUMMARY"

@@ -4,7 +4,8 @@ import { AuthContext } from '../contexts/AuthContext';
 import { toast } from 'react-toastify';
 import { useNavigate, Link } from 'react-router-dom';
 import { ShoppingBag, Calendar, Clock, MapPin, Users } from 'lucide-react';
-import { apiFetch, isAuthError } from '../api/client';
+import { listOrders, isAuthError } from '../api/backend';
+import ProductImage from '../components/ProductImage';
 import { formatPrice, formatDate, sortByCreatedAtDesc } from '../utils/format';
 import { getStatusText, getStatusColor } from '../constants/orderStatus';
 
@@ -32,8 +33,7 @@ function Orders() {
       setLoading(true);
       setError(null);
       try {
-        const data = await apiFetch(`/users/${user.uid}/orders`);
-        setOrders(sortByCreatedAtDesc(Array.isArray(data) ? data : []));
+        setOrders(sortByCreatedAtDesc(await listOrders()));
       } catch (err) {
         console.error('Error fetching orders:', err);
         if (isAuthError(err)) {
@@ -159,12 +159,9 @@ function Orders() {
                         className="flex items-center gap-3"
                         aria-label={`Producto ${item.name || 'Sin nombre'}`}
                       >
-                        <img
-                          src={
-                            item.imageUrl && item.imageUrl.startsWith('http')
-                              ? item.imageUrl
-                              : 'https://placehold.co/48x48?text=Producto'
-                          }
+                        <ProductImage
+                          src={item.imageUrl}
+                          size="48x48"
                           alt={item.name || 'Producto'}
                           className="w-12 h-12 rounded-lg object-cover"
                         />

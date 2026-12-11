@@ -1,8 +1,6 @@
-
 import { useState, useEffect } from 'react';
-import { collection, getDocs } from 'firebase/firestore';
-import { db } from '../firebase';
 import { toast } from 'react-toastify';
+import { listProducts } from '../api/backend';
 
 export function useProducts(limit = null) {
   const [products, setProducts] = useState([]);
@@ -10,28 +8,27 @@ export function useProducts(limit = null) {
   const [error, setError] = useState(null);
 
   useEffect(() => {
+    let cancelled = false;
     const fetchProducts = async () => {
       try {
         setLoading(true);
         setError(null);
-        const querySnapshot = await getDocs(collection(db, 'products'));
-        const productsData = querySnapshot.docs.map((doc) => ({
-          id: doc.id,
-          ...doc.data(),
-          imageUrl: doc.data().imageUrl && doc.data().imageUrl.startsWith('http')
-            ? doc.data().imageUrl
-            : 'https://placehold.co/400x300?text=Producto',
-        }));
-        setProducts(limit ? productsData.slice(0, limit) : productsData);
-      } catch (error) {
-        console.error('Error fetching products:', error);
-        setError('Error al cargar los productos');
-        toast.error('Error al cargar los productos');
+        const data = await listProducts();
+        if (!cancelled) setProducts(limit ? data.slice(0, limit) : data);
+      } catch (err) {
+        console.error('Error fetching products:', err);
+        if (!cancelled) {
+          setError('Error al cargar los productos');
+          toast.error('Error al cargar los productos');
+        }
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     };
     fetchProducts();
+    return () => {
+      cancelled = true;
+    };
   }, [limit]);
 
   return { products, loading, error };

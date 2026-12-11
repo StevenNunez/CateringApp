@@ -5,8 +5,9 @@ import { AuthContext } from '../contexts/AuthContext';
 import { toast } from 'react-toastify';
 import { useProducts } from '../hooks/useProducts';
 import { Leaf, Package, X } from 'lucide-react';
-import { apiFetch, isAuthError } from '../api/client';
+import { addToCart as addToCartApi, isAuthError } from '../api/backend';
 import { formatPrice } from '../utils/format';
+import ProductImage from '../components/ProductImage';
 
 function ProductDetailModal({ product, user, onClose, onAddToCart }) {
   useEffect(() => {
@@ -38,12 +39,8 @@ function ProductDetailModal({ product, user, onClose, onAddToCart }) {
         >
           <X className="w-6 h-6" />
         </button>
-        <img
-          src={
-            product.imageUrl && product.imageUrl.startsWith('http')
-              ? product.imageUrl
-              : 'https://placehold.co/400x300?text=Producto'
-          }
+        <ProductImage
+          src={product.imageUrl}
           alt={product.name}
           className="w-full h-64 object-cover rounded-lg mb-4"
         />
@@ -139,7 +136,7 @@ function Products() {
     }
     setAddingId(productId);
     try {
-      await apiFetch('/cart', { method: 'POST', body: { productId, quantity: 1 } });
+      await addToCartApi(productId, 1);
       toast.success('Producto añadido al carrito');
       window.dispatchEvent(new Event('cartUpdated'));
     } catch (error) {
@@ -278,12 +275,8 @@ function Products() {
               aria-label={`Producto ${product.name}`}
             >
               <div className="relative overflow-hidden">
-                <img
-                  src={
-                    product.imageUrl && product.imageUrl.startsWith('http')
-                      ? product.imageUrl
-                      : 'https://placehold.co/400x300?text=Producto'
-                  }
+                <ProductImage
+                  src={product.imageUrl}
                   alt={product.name}
                   loading="lazy"
                   className="w-full h-56 object-cover transition-transform duration-300 hover:scale-105 cursor-pointer"
