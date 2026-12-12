@@ -33,3 +33,4 @@ dist/
 amplify_outputs.json
 .amplify/
 e2e-ui-fallo-*.png
+e2e-mock-fallo-*.png

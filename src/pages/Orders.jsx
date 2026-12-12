@@ -6,8 +6,8 @@ import { useNavigate, Link } from 'react-router-dom';
 import { ShoppingBag, Calendar, Clock, MapPin, Users } from 'lucide-react';
 import { listOrders, isAuthError } from '../api/backend';
 import ProductImage from '../components/ProductImage';
-import { formatPrice, formatDate, sortByCreatedAtDesc } from '../utils/format';
-import { getStatusText, getStatusColor } from '../constants/orderStatus';
+import { formatPrice, formatLongDate, orderCode, sortByCreatedAtDesc } from '../utils/format';
+import OrderProgress from '../components/OrderProgress';
 
 function Orders() {
   const { user, loading: authLoading } = useContext(AuthContext);
@@ -113,37 +113,34 @@ function Orders() {
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 animate-fade-in">
-          {orders.map((order, index) => (
+          {orders.map((order) => (
             <div
               key={order.id}
               className="relative bg-background dark:bg-dark-background rounded-lg shadow-md p-6 hover:shadow-lg transition-shadow duration-300"
               role="region"
-              aria-label={`Pedido ${index + 1}`}
+              aria-label={`Pedido ${orderCode(order.id)}`}
             >
-              <span
-                className={`absolute top-4 right-4 px-3 py-1 text-sm font-medium text-white rounded-full shadow-sm ${getStatusColor(
-                  order.status
-                )}`}
-              >
-                {getStatusText(order.status)}
-              </span>
-              <h3 className="text-xl font-headline font-bold mb-4">Pedido #{index + 1}</h3>
+              <h3 className="text-xl font-headline font-bold">Pedido {orderCode(order.id)}</h3>
+              <p className="text-xs text-muted mb-4">Hecho el {formatLongDate(order.createdAt)}</p>
+              <div className="mb-5">
+                <OrderProgress status={order.status} />
+              </div>
               <div className="space-y-2 mb-6">
                 <p className="flex items-center gap-2 text-muted dark:text-dark-muted">
                   <Calendar className="w-5 h-5" />
-                  Fecha: {formatDate(order.eventDate)}
+                  <span className="first-letter:uppercase">{formatLongDate(order.eventDate)}</span>
                 </p>
                 <p className="flex items-center gap-2 text-muted dark:text-dark-muted">
                   <Clock className="w-5 h-5" />
-                  Hora: {order.deliveryTime || 'Sin hora'}
+                  Entrega a las {order.deliveryTime || '—'}
                 </p>
-                <p className="flex items-center gap-2 text-muted dark:text-dark-muted">
-                  <MapPin className="w-5 h-5" />
-                  Dirección: {order.address || 'Sin dirección'}
+                <p className="flex items-start gap-2 text-muted dark:text-dark-muted break-words">
+                  <MapPin className="w-5 h-5 shrink-0" />
+                  {order.address || 'Sin dirección'}
                 </p>
                 <p className="flex items-center gap-2 text-muted dark:text-dark-muted">
                   <Users className="w-5 h-5" />
-                  Personas: {order.peopleCount || 'N/A'}
+                  {order.peopleCount ? `${order.peopleCount} personas` : '—'}
                 </p>
                 <p className="font-semibold text-foreground dark:text-dark-foreground">
                   Total: {formatPrice(order.total)}

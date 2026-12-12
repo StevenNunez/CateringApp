@@ -19,6 +19,7 @@ function CartModal({ isOpen, onClose }) {
   const [address, setAddress] = useState('');
   const [peopleCount, setPeopleCount] = useState('');
   const [availableTimes, setAvailableTimes] = useState([]);
+  const [triedSubmit, setTriedSubmit] = useState(false);
   const navigate = useNavigate();
   const firstInputRef = useRef(null);
 
@@ -159,7 +160,8 @@ function CartModal({ isOpen, onClose }) {
       return;
     }
     if (!eventDate || !deliveryTime || !address.trim() || !peopleCount || cartItems.length === 0) {
-      toast.error('Por favor, completa todos los campos de agendamiento y añade productos.');
+      setTriedSubmit(true);
+      toast.error('Completa los datos del evento marcados en rojo.');
       return;
     }
     const date = parseLocalDate(eventDate);
@@ -186,8 +188,9 @@ function CartModal({ isOpen, onClose }) {
       setDeliveryTime('');
       setAddress('');
       setPeopleCount('');
+      setTriedSubmit(false);
       window.dispatchEvent(new Event('cartUpdated'));
-      toast.success('¡Tu pedido ha sido confirmado con éxito!');
+      toast.success('¡Pedido recibido! Te avisaremos cuando lo confirmemos.');
       onClose();
       navigate('/orders');
     } catch (error) {
@@ -222,6 +225,7 @@ function CartModal({ isOpen, onClose }) {
           </p>
           <button
             onClick={onClose}
+            ref={firstInputRef}
             className="absolute top-4 right-4 text-muted dark:text-dark-muted hover:text-primary dark:hover:text-dark-primary transition-colors duration-200"
             aria-label="Cerrar carrito"
           >
@@ -251,7 +255,10 @@ function CartModal({ isOpen, onClose }) {
                     />
                     <div className="flex-grow">
                       <p className="font-semibold text-foreground dark:text-dark-foreground">{item.name}</p>
-                      <p className="text-sm text-muted dark:text-dark-muted">{formatPrice(item.price)}</p>
+                      <p className="text-sm text-muted dark:text-dark-muted">
+                        {formatPrice(item.price)} c/u
+                        {item.quantity > 1 && <> · <span className="font-medium text-foreground">{formatPrice(item.price * item.quantity)}</span></>}
+                      </p>
                       <div className="flex items-center gap-2 mt-2">
                         <button
                           onClick={() => updateQuantity(item, item.quantity - 1)}
@@ -261,7 +268,7 @@ function CartModal({ isOpen, onClose }) {
                         >
                           <Minus className="w-4 h-4" />
                         </button>
-                        <span className="text-sm font-medium">{item.quantity}</span>
+                        <span className="w-6 text-center text-sm font-medium" aria-live="polite">{item.quantity}</span>
                         <button
                           onClick={() => updateQuantity(item, item.quantity + 1)}
                           disabled={updatingId === item.id}
@@ -304,10 +311,9 @@ function CartModal({ isOpen, onClose }) {
                         onChange={(e) => setEventDate(e.target.value)}
                         min={toLocalDateString()}
                         className={`pl-10 p-3 border rounded-lg bg-background dark:bg-dark-background text-foreground dark:text-dark-foreground focus:ring-2 focus:ring-primary dark:focus:ring-dark-primary w-full transition ${
-                          !eventDate && cartItems.length > 0 ? 'border-red-500 dark:border-red-400' : 'border-secondary dark:border-dark-secondary'
+                          triedSubmit && !eventDate ? 'border-red-500 dark:border-red-400' : 'border-secondary dark:border-dark-secondary'
                         }`}
                         required
-                        ref={firstInputRef}
                         aria-required="true"
                       />
                     </div>
@@ -330,13 +336,14 @@ function CartModal({ isOpen, onClose }) {
                           id="deliveryTime"
                           value={deliveryTime}
                           onChange={(e) => setDeliveryTime(e.target.value)}
+                          disabled={!eventDate}
                           className={`pl-10 p-3 border rounded-lg bg-background dark:bg-dark-background text-foreground dark:text-dark-foreground focus:ring-2 focus:ring-primary dark:focus:ring-dark-primary w-full transition ${
-                            !deliveryTime && cartItems.length > 0 ? 'border-red-500 dark:border-red-400' : 'border-secondary dark:border-dark-secondary'
+                            triedSubmit && !deliveryTime ? 'border-red-500 dark:border-red-400' : 'border-secondary dark:border-dark-secondary'
                           }`}
                           required
                           aria-required="true"
                         >
-                          <option value="">Selecciona una hora</option>
+                          <option value="">{eventDate ? 'Selecciona una hora' : 'Primero elige la fecha'}</option>
                           {availableTimes.length === 0 ? (
                             <option value="" disabled>No hay horarios disponibles</option>
                           ) : (
@@ -350,6 +357,11 @@ function CartModal({ isOpen, onClose }) {
                       )}
                     </div>
                   </div>
+                  {eventDate && !loadingTimes && availableTimes.length === 0 && (
+                    <p className="-mt-2 text-sm text-amber-700" role="status">
+                      No quedan horarios para esa fecha. Prueba con otro día.
+                    </p>
+                  )}
                   <div>
                     <label
                       htmlFor="address"
@@ -366,7 +378,7 @@ function CartModal({ isOpen, onClose }) {
                         value={address}
                         onChange={(e) => setAddress(e.target.value)}
                         className={`pl-10 p-3 border rounded-lg bg-background dark:bg-dark-background text-foreground dark:text-dark-foreground focus:ring-2 focus:ring-primary dark:focus:ring-dark-primary w-full transition ${
-                          !address && cartItems.length > 0 ? 'border-red-500 dark:border-red-400' : 'border-secondary dark:border-dark-secondary'
+                          triedSubmit && !address.trim() ? 'border-red-500 dark:border-red-400' : 'border-secondary dark:border-dark-secondary'
                         }`}
                         required
                         aria-required="true"
@@ -389,8 +401,10 @@ function CartModal({ isOpen, onClose }) {
                         value={peopleCount}
                         onChange={(e) => setPeopleCount(e.target.value)}
                         min="1"
+                        max="10000"
+                        inputMode="numeric"
                         className={`pl-10 p-3 border rounded-lg bg-background dark:bg-dark-background text-foreground dark:text-dark-foreground focus:ring-2 focus:ring-primary dark:focus:ring-dark-primary w-full transition ${
-                          !peopleCount && cartItems.length > 0 ? 'border-red-500 dark:border-red-400' : 'border-secondary dark:border-dark-secondary'
+                          triedSubmit && !peopleCount ? 'border-red-500 dark:border-red-400' : 'border-secondary dark:border-dark-secondary'
                         }`}
                         required
                         aria-required="true"

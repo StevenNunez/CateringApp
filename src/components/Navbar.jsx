@@ -1,11 +1,18 @@
-
 import { useContext, useState, useEffect } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, NavLink, useNavigate, useLocation } from 'react-router-dom';
 import { AuthContext } from '../contexts/AuthContext';
-import { ShoppingCart, Menu, X } from 'lucide-react';
+import { ShoppingCart, Menu, X, LogOut } from 'lucide-react';
 import { toast } from 'react-toastify';
 import CartModal from './CartModal';
 import { getCartCount } from '../api/backend';
+
+/** Abre el carrito desde cualquier parte: window.dispatchEvent(new Event('openCart')). */
+export const openCartEvent = () => window.dispatchEvent(new Event('openCart'));
+
+const linkClass = ({ isActive }) =>
+  `text-base font-medium transition-colors duration-200 hover:text-primary ${
+    isActive ? 'text-primary underline underline-offset-8 decoration-2' : 'text-foreground'
+  }`;
 
 function Navbar() {
   const { user, logout } = useContext(AuthContext);
@@ -13,10 +20,15 @@ function Navbar() {
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const navigate = useNavigate();
+  const location = useLocation();
+  const isClient = !!user && user.role !== 'admin';
+
+  // Cerrar el menú del celular al cambiar de página.
+  useEffect(() => setIsMenuOpen(false), [location.pathname]);
 
   useEffect(() => {
     const fetchCartCount = async () => {
-      if (!user || user.role === 'admin') {
+      if (!isClient) {
         setCartCount(0);
         return;
       }
@@ -27,244 +39,140 @@ function Navbar() {
         console.error('Error fetching cart count:', error);
       }
     };
+    const onOpenCart = () => openCart();
 
     fetchCartCount();
     window.addEventListener('cartUpdated', fetchCartCount);
-    return () => window.removeEventListener('cartUpdated', fetchCartCount);
+    window.addEventListener('openCart', onOpenCart);
+    return () => {
+      window.removeEventListener('cartUpdated', fetchCartCount);
+      window.removeEventListener('openCart', onOpenCart);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user]);
 
   const handleLogout = async () => {
     try {
       await logout();
       toast.success('Sesión cerrada');
-      navigate('/login');
+      navigate('/');
     } catch (error) {
       toast.error('Error al cerrar sesión: ' + error.message);
     }
   };
 
-  const openCart = () => {
+  function openCart() {
     if (!user) {
-      toast.error('Por favor, inicia sesión para ver el carrito.');
-      navigate('/login');
+      navigate('/login', { state: { from: location.pathname, reason: 'Inicia sesión para ver tu carrito' } });
       return;
     }
     if (user.role === 'admin') {
-      toast.error('Los administradores no pueden usar el carrito.');
+      toast.info('Los administradores no usan el carrito.');
       return;
     }
     setIsCartOpen(true);
-  };
+  }
 
-  const toggleMenu = () => {
-    setIsMenuOpen(!isMenuOpen);
-  };
+  const links = !user
+    ? [
+        { to: '/', label: 'Inicio', end: true },
+        { to: '/products', label: 'Menú' },
+        { to: '/contact', label: 'Contacto' },
+      ]
+    : user.role === 'admin'
+      ? [{ to: '/admin', label: 'Panel de Administración' }]
+      : [
+          { to: '/', label: 'Inicio', end: true },
+          { to: '/products', label: 'Menú' },
+          { to: '/orders', label: 'Mis Pedidos' },
+        ];
 
-  const handleMenuLinkClick = (action) => {
-    if (action) action();
-    toggleMenu();
-  };
+  const cartButton = isClient && (
+    <button
+      onClick={openCart}
+      className="relative p-2 text-foreground hover:text-primary transition-colors duration-200"
+      aria-label={`Abrir carrito con ${cartCount} ítems`}
+    >
+      <ShoppingCart className="w-6 h-6" />
+      {cartCount > 0 && (
+        <span className="absolute -top-0.5 -right-1 min-w-5 h-5 px-1 bg-primary text-white text-xs font-bold rounded-full flex items-center justify-center">
+          {cartCount > 99 ? '99+' : cartCount}
+        </span>
+      )}
+    </button>
+  );
+
+  const accountActions = user ? (
+    <button
+      onClick={handleLogout}
+      className="flex items-center gap-1.5 text-base font-medium text-muted hover:text-red-600 transition-colors duration-200"
+      aria-label="Cerrar sesión"
+    >
+      <LogOut className="w-4 h-4" />
+      Cerrar Sesión
+    </button>
+  ) : (
+    <>
+      <NavLink to="/login" className={linkClass} aria-label="Iniciar sesión">
+        Iniciar Sesión
+      </NavLink>
+      <Link
+        to="/signup"
+        className="px-4 py-2 rounded-lg bg-primary text-foreground font-medium hover:bg-primary/90 transition-colors"
+        aria-label="Registrarse"
+      >
+        Registrarse
+      </Link>
+    </>
+  );
 
   return (
     <>
-      <nav className="bg-background text-foreground p-4 border-b border-secondary shadow-md sticky top-0 z-50">
-        <div className="container mx-auto flex justify-between items-center">
+      <nav className="bg-background/95 backdrop-blur text-foreground px-4 py-3 border-b border-secondary shadow-sm sticky top-0 z-40">
+        <div className="container mx-auto flex justify-between items-center gap-4">
           <Link
-            to="/"
-            className="text-2xl font-bold font-headline text-primary transition-transform duration-300 hover:scale-105"
+            to={user?.role === 'admin' ? '/admin' : '/'}
+            className="text-2xl font-bold font-headline text-primary"
             aria-label="Ir a la página principal"
           >
             Catering Apps
           </Link>
-          <div className="hidden md:flex items-center gap-8">
-            {user ? (
-              <>
-                {user.role === 'admin' ? (
-                  <>
-                    <Link
-                      to="/admin"
-                      className="text-base font-medium text-foreground hover:text-primary transition-colors duration-200"
-                      aria-label="Ir al panel de administración"
-                    >
-                      Panel de Administración
-                    </Link>
-                    <button
-                      onClick={handleLogout}
-                      className="text-base font-medium text-red-500 hover:text-red-600 transition-colors duration-200"
-                      aria-label="Cerrar sesión"
-                    >
-                      Cerrar Sesión
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <Link
-                      to="/"
-                      className="text-base font-medium text-foreground hover:text-primary transition-colors duration-200"
-                      aria-label="Ir a la página de inicio"
-                    >
-                      Inicio
-                    </Link>
-                    <Link
-                      to="/products"
-                      className="text-base font-medium text-foreground hover:text-primary transition-colors duration-200"
-                      aria-label="Ir al menú"
-                    >
-                      Menú
-                    </Link>
-                    <Link
-                      to="/orders"
-                      className="text-base font-medium text-foreground hover:text-primary transition-colors duration-200"
-                      aria-label="Ir a mis pedidos"
-                    >
-                      Pedidos
-                    </Link>
-                    <button
-                      onClick={openCart}
-                      className="relative flex items-center gap-2 text-base font-medium text-foreground hover:text-primary transition-colors duration-200"
-                      aria-label={`Abrir carrito con ${cartCount} ítems`}
-                    >
-                      <ShoppingCart className="w-6 h-6" />
-                      {cartCount > 0 && (
-                        <span className="absolute -top-2 -right-4 bg-red-500 text-white text-xs font-bold rounded-full h-5 w-5 flex items-center justify-center animate-pulse">
-                          {cartCount}
-                        </span>
-                      )}
-                    </button>
-                    <button
-                      onClick={handleLogout}
-                      className="text-base font-medium text-red-500 hover:text-red-600 transition-colors duration-200"
-                      aria-label="Cerrar sesión"
-                    >
-                      Cerrar Sesión
-                    </button>
-                  </>
-                )}
-              </>
-            ) : (
-              <>
-                <Link
-                  to="/login"
-                  className="text-base font-medium text-foreground hover:text-primary transition-colors duration-200"
-                  aria-label="Iniciar sesión"
-                >
-                  Iniciar Sesión
-                </Link>
-                <Link
-                  to="/signup" 
-                  className="text-base font-medium text-foreground hover:text-primary transition-colors duration-200"
-                  aria-label="Registrarse"
-                >
-                  Registrarse
-                </Link>
-              </>
-            )}
+
+          <div className="hidden md:flex items-center gap-7">
+            {links.map((l) => (
+              <NavLink key={l.to} to={l.to} end={l.end} className={linkClass}>
+                {l.label}
+              </NavLink>
+            ))}
+            {cartButton}
+            {user && <span className="h-6 w-px bg-secondary" aria-hidden="true" />}
+            {accountActions}
           </div>
-          <button
-            className="md:hidden p-2 rounded-lg hover:bg-secondary transition-colors duration-200"
-            onClick={toggleMenu}
-            aria-label={isMenuOpen ? 'Cerrar menú' : 'Abrir menú'}
-            aria-expanded={isMenuOpen}
-            aria-controls="mobile-menu"
-          >
-            {isMenuOpen ? <X className="w-7 h-7" /> : <Menu className="w-7 h-7" />}
-          </button>
+
+          {/* En el celular el carrito queda siempre a mano, fuera del menú. */}
+          <div className="flex md:hidden items-center gap-1">
+            {cartButton}
+            <button
+              className="p-2 rounded-lg hover:bg-secondary transition-colors duration-200"
+              onClick={() => setIsMenuOpen((v) => !v)}
+              aria-label={isMenuOpen ? 'Cerrar menú' : 'Abrir menú'}
+              aria-expanded={isMenuOpen}
+              aria-controls="mobile-menu"
+            >
+              {isMenuOpen ? <X className="w-7 h-7" /> : <Menu className="w-7 h-7" />}
+            </button>
+          </div>
         </div>
+
         {isMenuOpen && (
-          <div
-            id="mobile-menu"
-            className="md:hidden mt-4 bg-background border-t border-secondary animate-slide-in"
-          >
-            <div className="flex flex-col items-center gap-4 py-6">
-              {user ? (
-                <>
-                  {user.role === 'admin' ? (
-                    <>
-                      <Link
-                        to="/admin"
-                        className="text-base font-medium text-foreground hover:text-primary transition-colors duration-200"
-                        onClick={() => handleMenuLinkClick()}
-                        aria-label="Ir al panel de administración"
-                      >
-                        Panel de Administración
-                      </Link>
-                      <button
-                        onClick={() => handleMenuLinkClick(handleLogout)}
-                        className="text-base font-medium text-red-500 hover:text-red-600 transition-colors duration-200"
-                        aria-label="Cerrar sesión"
-                      >
-                        Cerrar Sesión
-                      </button>
-                    </>
-                  ) : (
-                    <>
-                      <Link
-                        to="/"
-                        className="text-base font-medium text-foreground hover:text-primary transition-colors duration-200"
-                        onClick={() => handleMenuLinkClick()}
-                        aria-label="Ir a la página de inicio"
-                      >
-                        Inicio
-                      </Link>
-                      <Link
-                        to="/products"
-                        className="text-base font-medium text-foreground hover:text-primary transition-colors duration-200"
-                        onClick={() => handleMenuLinkClick()}
-                        aria-label="Ir al menú"
-                      >
-                        Menú
-                      </Link>
-                      <Link
-                        to="/orders"
-                        className="text-base font-medium text-foreground hover:text-primary transition-colors duration-200"
-                        onClick={() => handleMenuLinkClick()}
-                        aria-label="Ir a mis pedidos"
-                      >
-                        Pedidos
-                      </Link>
-                      <button
-                        onClick={() => handleMenuLinkClick(openCart)}
-                        className="flex items-center gap-2 text-base font-medium text-foreground hover:text-primary transition-colors duration-200"
-                        aria-label={`Abrir carrito con ${cartCount} ítems`}
-                      >
-                        <ShoppingCart className="w-6 h-6" />
-                        Carrito
-                        {cartCount > 0 && (
-                          <span className="bg-red-500 text-white text-xs font-bold rounded-full h-5 w-5 flex items-center justify-center animate-pulse">
-                            {cartCount}
-                          </span>
-                        )}
-                      </button>
-                      <button
-                        onClick={() => handleMenuLinkClick(handleLogout)}
-                        className="text-base font-medium text-red-500 hover:text-red-600 transition-colors duration-200"
-                        aria-label="Cerrar sesión"
-                      >
-                        Cerrar Sesión
-                      </button>
-                    </>
-                  )}
-                </>
-              ) : (
-                <>
-                  <Link
-                    to="/login"
-                    className="text-base font-medium text-foreground hover:text-primary transition-colors duration-200"
-                    onClick={() => handleMenuLinkClick()}
-                    aria-label="Iniciar sesión"
-                  >
-                    Iniciar Sesión
-                  </Link>
-                  <Link
-                    to="/signup" 
-                    className="text-base font-medium text-foreground hover:text-primary transition-colors duration-200"
-                    onClick={() => handleMenuLinkClick()}
-                    aria-label="Registrarse"
-                  >
-                    Registrarse
-                  </Link>
-                </>
-              )}
+          <div id="mobile-menu" className="md:hidden mt-3 border-t border-secondary animate-slide-in">
+            <div className="flex flex-col items-center gap-5 py-6">
+              {links.map((l) => (
+                <NavLink key={l.to} to={l.to} end={l.end} className={linkClass}>
+                  {l.label}
+                </NavLink>
+              ))}
+              {accountActions}
             </div>
           </div>
         )}

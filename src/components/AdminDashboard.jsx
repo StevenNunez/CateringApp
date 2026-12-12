@@ -16,7 +16,8 @@ import {
   uploadProductImage,
   isAuthError,
 } from '../api/backend';
-import { formatPrice, formatDate, isSameDay, sortByCreatedAtDesc } from '../utils/format';
+import { formatPrice, formatDate, isSameDay, sortByCreatedAtDesc, orderCode } from '../utils/format';
+import { CATEGORIES, categoryLabel } from '../constants/categories';
 import { ORDER_STATUSES, getStatusText, getStatusColor } from '../constants/orderStatus';
 import ProductImage from './ProductImage';
 
@@ -43,7 +44,7 @@ function AdminDashboard() {
   const [loading, setLoading] = useState(true);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(null);
   const navigate = useNavigate();
-  const categories = ['Breakfast', 'Lunch', 'Dinner', 'Beverages', 'Desserts', 'Combos'];
+  const categories = CATEGORIES;
   const statuses = ORDER_STATUSES;
 
   useEffect(() => {
@@ -188,6 +189,8 @@ function AdminDashboard() {
     setImageFile(e.target.files[0]);
   };
 
+  const pendingCount = orders.filter((o) => o.status === 'Pending').length;
+
   const filteredOrders = selectedDate
     ? orders.filter((order) => isSameDay(order.eventDate, selectedDate))
     : orders;
@@ -253,6 +256,11 @@ function AdminDashboard() {
           aria-label="Ver pedidos"
         >
           Pedidos
+          {pendingCount > 0 && (
+            <span className="ml-2 inline-flex min-w-5 h-5 px-1 items-center justify-center rounded-full bg-red-600 text-white text-xs font-bold" aria-label={`${pendingCount} pendientes`}>
+              {pendingCount}
+            </span>
+          )}
         </button>
       </div>
 
@@ -343,7 +351,7 @@ function AdminDashboard() {
                 >
                   {categories.map((category) => (
                     <option key={category} value={category}>
-                      {category}
+                      {categoryLabel(category)}
                     </option>
                   ))}
                 </select>
@@ -465,7 +473,7 @@ function AdminDashboard() {
                   <h3 className="text-xl font-headline font-semibold mb-2">{product.name}</h3>
                   <p className="text-muted dark:text-dark-muted">{formatPrice(product.price)}</p>
                   <p className="text-muted dark:text-dark-muted">Stock: {product.stock}</p>
-                  <p className="text-muted dark:text-dark-muted">Categoría: {product.category}</p>
+                  <p className="text-muted dark:text-dark-muted">Categoría: {categoryLabel(product.category)}</p>
                   {product.isVegetarian && (
                     <p className="text-green-600 dark:text-green-400 flex items-center gap-1">
                       <Check className="w-4 h-4" /> Vegetariano
@@ -557,7 +565,7 @@ function AdminDashboard() {
                         key={order.id}
                         className="border-b border-secondary dark:border-dark-secondary hover:bg-secondary/50 dark:hover:bg-dark-secondary/50 transition-colors"
                       >
-                        <td className="p-3">{order.id}</td>
+                        <td className="p-3 font-mono text-sm" title={order.id}>{orderCode(order.id)}</td>
                         <td className="p-3">{order.userName || 'Sin nombre'}</td>
                         <td className="p-3">{order.userEmail || 'Sin email'}</td>
                         <td className="p-3">{formatDate(order.eventDate)}</td>
@@ -579,7 +587,7 @@ function AdminDashboard() {
                             value={order.status || 'Pending'}
                             onChange={(e) => handleUpdateStatus(order.id, e.target.value)}
                             className="p-2 border border-secondary dark:border-dark-secondary rounded-lg bg-background dark:bg-dark-background text-foreground dark:text-dark-foreground focus:ring-2 focus:ring-primary dark:focus:ring-dark-primary"
-                            aria-label={`Actualizar estado del pedido ${order.id}`}
+                            aria-label={`Actualizar estado del pedido ${orderCode(order.id)}`}
                           >
                             {statuses.map((status) => (
                               <option key={status} value={status}>
@@ -601,7 +609,7 @@ function AdminDashboard() {
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                     <div>
                       <h3 className="text-lg font-headline font-semibold mb-2">
-                        Pedido #{order.id}
+                        Pedido {orderCode(order.id)}
                       </h3>
                       <p className="text-muted dark:text-dark-muted">
                         <span className="font-medium">Cliente:</span> {order.userName || 'Sin nombre'}

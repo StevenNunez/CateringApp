@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   test:
-    name: Pruebas de código
+    name: Pruebas (código e interfaz)
     runs-on: ubuntu-latest
     services:
       dynamodb:
@@ -37,6 +37,19 @@ jobs:
         run: npm run test:unit
       - name: Build del frontend
         run: cp scripts/fixtures/amplify_outputs.sample.json amplify_outputs.json && npm run build
+      - name: Prueba de la interfaz en modo simulado (sin AWS)
+        run: |
+          npx playwright install --with-deps chromium
+          npx vite --mode mock --port 5173 --strictPort &
+          for i in $(seq 1 60); do curl -sf http://localhost:5173 >/dev/null && break; sleep 1; done
+          npm run test:ui:mock
+      - name: Capturas de los fallos (modo simulado)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: capturas-modo-simulado
+          path: e2e-mock-fallo-*.png
+          if-no-files-found: ignore
 
   verify:
     name: Verificar ${{ github.ref_name }}

@@ -1,13 +1,34 @@
 
 import { useState, useEffect, useContext } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { AuthContext } from '../contexts/AuthContext';
 import { toast } from 'react-toastify';
 import { useProducts } from '../hooks/useProducts';
-import { Leaf, Package, X } from 'lucide-react';
+import { Leaf, Package, X, Search, Check } from 'lucide-react';
 import { addToCart as addToCartApi, isAuthError } from '../api/backend';
 import { formatPrice } from '../utils/format';
 import ProductImage from '../components/ProductImage';
+import { CATEGORIES, categoryLabel } from '../constants/categories';
+import { openCartEvent } from '../components/Navbar';
+
+/** Aviso de stock para el cliente (sin mostrar el número exacto del inventario). */
+function StockNote({ stock }) {
+  if (stock === 0) return <span className="text-sm font-medium text-red-600">Sin stock</span>;
+  if (stock <= 10) return <span className="text-sm font-medium text-amber-700">¡Quedan {stock}!</span>;
+  return null;
+}
+
+/** Contenido del aviso al añadir: con botón para ir directo al carrito. */
+const AddedToast = ({ name }) => (
+  <div className="flex items-center justify-between gap-3">
+    <span>
+      <strong>{name}</strong> añadido al carrito
+    </span>
+    <button onClick={openCartEvent} className="shrink-0 rounded bg-white/20 px-2 py-1 text-sm font-semibold hover:bg-white/30">
+      Ver carrito
+    </button>
+  </div>
+);
 
 function ProductDetailModal({ product, user, onClose, onAddToCart }) {
   useEffect(() => {
@@ -52,10 +73,10 @@ function ProductDetailModal({ product, user, onClose, onAddToCart }) {
           <span className="font-semibold">Precio:</span> {formatPrice(product.price)}
         </p>
         <p className="text-foreground mb-2">
-          <span className="font-semibold">Categoría:</span> {product.category}
+          <span className="font-semibold">Categoría:</span> {categoryLabel(product.category)}
         </p>
-        <p className="text-foreground mb-2">
-          <span className="font-semibold">Stock:</span> {product.stock}
+        <p className="mb-2">
+          <StockNote stock={product.stock} />
         </p>
         <div className="flex gap-2 mb-4">
           {product.isVegetarian && (
@@ -71,10 +92,10 @@ function ProductDetailModal({ product, user, onClose, onAddToCart }) {
             </span>
           )}
         </div>
-        {user && user.role !== 'admin' && (
+        {user?.role !== 'admin' && (
           <button
             onClick={() => {
-              onAddToCart(product.id);
+              onAddToCart(product);
               onClose();
             }}
             className={`w-full p-3 rounded-lg font-medium text-foreground transition transform hover:scale-105 shadow-md ${
@@ -104,10 +125,16 @@ function Products() {
   const [selectedProduct, setSelectedProduct] = useState(null);
   const [isProductModalOpen, setIsProductModalOpen] = useState(false);
   const [addingId, setAddingId] = useState(null);
+  const [addedId, setAddedId] = useState(null);
+  const [query, setQuery] = useState('');
   const navigate = useNavigate();
+  const location = useLocation();
 
   useEffect(() => {
-    const uniqueCategories = ['All', ...new Set(products.map((product) => product.category))];
+    const present = new Set(products.map((product) => product.category));
+    const known = CATEGORIES.filter((c) => present.has(c));
+    const others = [...present].filter((c) => c && !CATEGORIES.includes(c));
+    const uniqueCategories = ['All', ...known, ...others];
     setCategories(uniqueCategories);
     setFilteredProducts(products);
   }, [products]);
@@ -123,12 +150,19 @@ function Products() {
     if (isCombo) {
       filtered = filtered.filter((product) => product.isCombo);
     }
+    const q = query.trim().toLowerCase();
+    if (q) {
+      filtered = filtered.filter((p) => `${p.name} ${p.description || ''}`.toLowerCase().includes(q));
+    }
     setFilteredProducts(filtered);
-  }, [selectedCategory, isVegetarian, isCombo, products]);
+  }, [selectedCategory, isVegetarian, isCombo, query, products]);
 
-  const addToCart = async (productId) => {
+  const addToCart = async (product) => {
+    const productId = product.id;
     if (!user) {
-      toast.error('Por favor, inicia sesión para añadir al carrito.');
+      navigate('/login', {
+        state: { from: location.pathname, reason: 'Inicia sesión para añadir productos a tu carrito' },
+      });
       return;
     }
     if (user.role === 'admin') {
@@ -137,8 +171,10 @@ function Products() {
     setAddingId(productId);
     try {
       await addToCartApi(productId, 1);
-      toast.success('Producto añadido al carrito');
+      toast.success(<AddedToast name={product.name} />, { toastId: `added-${productId}` });
       window.dispatchEvent(new Event('cartUpdated'));
+      setAddedId(productId);
+      setTimeout(() => setAddedId((id) => (id === productId ? null : id)), 1500);
     } catch (error) {
       console.error('Error adding to cart:', error);
       if (isAuthError(error)) {
@@ -156,6 +192,7 @@ function Products() {
     setSelectedCategory('All');
     setIsVegetarian(false);
     setIsCombo(false);
+    setQuery('');
   };
 
   const openProductModal = (product) => {
@@ -170,8 +207,8 @@ function Products() {
 
 
   return (
-    <div className="container mx-auto px-4 py-16 font-sans bg-background text-foreground">
-      <h2 className="text-4xl font-headline font-bold text-center mb-12 animate-fade-in">
+    <div className="container mx-auto px-4 py-8 md:py-16 font-sans bg-background text-foreground">
+      <h2 className="text-3xl md:text-4xl font-headline font-bold text-center mb-6 md:mb-10 animate-fade-in">
         Nuestro Menú
       </h2>
       {error && (
@@ -183,24 +220,36 @@ function Products() {
           {error}
         </div>
       )}
-      <div className="flex flex-wrap justify-center gap-3 mb-8">
+      <div className="relative max-w-md mx-auto mb-4">
+        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted" aria-hidden="true" />
+        <input
+          type="search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Buscar un plato…"
+          aria-label="Buscar en el menú"
+          className="w-full pl-10 pr-3 py-3 rounded-full border border-secondary bg-white/60 focus:ring-2 focus:ring-primary focus:outline-none"
+        />
+      </div>
+      {/* En el celular las categorías se deslizan en una sola fila. */}
+      <div className="flex gap-2 md:gap-3 mb-4 md:mb-6 overflow-x-auto md:flex-wrap md:justify-center -mx-4 px-4 pb-1 [scrollbar-width:none]">
         {categories.map((category) => (
           <button
             key={category}
             onClick={() => setSelectedCategory(category)}
-            className={`px-5 py-2 rounded-full font-medium text-sm transition-colors duration-300 ${
+            className={`shrink-0 px-5 py-2 rounded-full font-medium text-sm transition-colors duration-300 ${
               selectedCategory === category
                 ? 'bg-primary text-foreground shadow-md'
                 : 'bg-secondary text-foreground hover:bg-primary/80'
             }`}
-            aria-label={`Filtrar por categoría ${category}`}
+            aria-label={`Filtrar por categoría ${categoryLabel(category)}`}
             aria-pressed={selectedCategory === category}
           >
-            {category}
+            {categoryLabel(category)}
           </button>
         ))}
       </div>
-      <div className="flex justify-center gap-8 mb-10">
+      <div className="flex flex-wrap justify-center gap-x-6 gap-y-2 mb-3 text-sm md:text-base">
         <label className="flex items-center gap-2 cursor-pointer">
           <input
             type="checkbox"
@@ -228,9 +277,16 @@ function Products() {
           </span>
         </label>
       </div>
+      {!loading && (
+        <p className="text-center text-sm text-muted mb-6" aria-live="polite">
+          {filteredProducts.length === products.length
+            ? `${products.length} productos`
+            : `${filteredProducts.length} de ${products.length} productos`}
+        </p>
+      )}
       <div
         className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 animate-fade-in"
-        key={`${selectedCategory}-${isVegetarian}-${isCombo}`}
+        key={`${selectedCategory}-${isVegetarian}-${isCombo}-${query ? 'q' : ''}`}
       >
         {loading ? (
           Array.from({ length: 6 }).map((_, index) => (
@@ -286,10 +342,13 @@ function Products() {
                   onKeyDown={(e) => e.key === 'Enter' && openProductModal(product)}
                 />
                 {product.stock === 0 && (
-                  <span className="absolute top-2 right-2 px-3 py-1 text-sm font-medium text-white bg-gray-500 rounded-full">
+                  <span className="absolute top-2 right-2 px-3 py-1 text-sm font-medium text-white bg-gray-600 rounded-full">
                     Sin stock
                   </span>
                 )}
+                <span className="absolute top-2 left-2 px-2.5 py-0.5 text-xs font-medium bg-background/90 text-foreground rounded-full">
+                  {categoryLabel(product.category)}
+                </span>
               </div>
               <div className="p-6 space-y-2">
                 <h3 className="text-xl font-headline font-bold text-foreground">
@@ -309,6 +368,7 @@ function Products() {
                       Combo
                     </span>
                   )}
+                  {product.stock > 0 && <StockNote stock={product.stock} />}
                 </div>
                 <div className="mt-4 flex justify-between items-center">
                   <span className="text-lg font-semibold text-primary">
@@ -322,18 +382,28 @@ function Products() {
                     >
                       Ver Detalles
                     </button>
-                    {user && user.role !== 'admin' && (
+                    {user?.role !== 'admin' && (
                       <button
-                        onClick={() => addToCart(product.id)}
-                        className={`px-4 py-2 rounded-lg font-medium text-foreground transition-colors duration-300 ${
+                        onClick={() => addToCart(product)}
+                        className={`min-w-[5.5rem] px-4 py-2 rounded-lg font-medium text-foreground transition-colors duration-300 ${
                           product.stock === 0
-                            ? 'bg-gray-400 cursor-not-allowed'
-                            : 'bg-primary hover:bg-primary/90 shadow-md'
+                            ? 'bg-gray-300 text-gray-600 cursor-not-allowed'
+                            : addedId === product.id
+                              ? 'bg-accent text-white'
+                              : 'bg-primary hover:bg-primary/90 shadow-md'
                         }`}
                         disabled={product.stock === 0 || addingId === product.id}
                         aria-label={`Añadir ${product.name} al carrito`}
                       >
-                        {product.stock === 0 ? 'Sin stock' : addingId === product.id ? 'Añadiendo...' : 'Añadir'}
+                        {product.stock === 0 ? (
+                          'Sin stock'
+                        ) : addingId === product.id ? (
+                          'Añadiendo…'
+                        ) : addedId === product.id ? (
+                          <span className="inline-flex items-center gap-1"><Check className="w-4 h-4" />Listo</span>
+                        ) : (
+                          'Añadir'
+                        )}
                       </button>
                     )}
                   </div>

@@ -15,6 +15,7 @@ export default {
         secondary: 'hsl(41 20% 88%)',         // fondo complementario
         destructive: 'hsl(0 84.2% 60.2%)',   // rojo destructivo
         foreground: 'hsl(20 14% 4%)',         // texto principal oscuro
+        muted: 'hsl(25 8% 38%)',               // texto secundario (antes no existía: `text-muted` no hacía nada)
 
         // Tema oscuro
         'dark-primary': 'hsl(25 60% 61%)',           // mismo naranja
@@ -23,10 +24,11 @@ export default {
         'dark-secondary': 'hsl(25 5% 20%)',           // gris oscuro fondo
         'dark-foreground': 'hsl(41 33% 93%)',         // texto claro
         'dark-destructive': 'hsl(0 84.2% 60.2%)',     // rojo destructivo
+        'dark-muted': 'hsl(41 10% 70%)',
       },
       fontFamily: {
         sans: ['Inter', 'ui-sans-serif', 'system-ui', 'sans-serif'],
-        headline: ['"Segoe UI Variable"', '"Segoe UI"', 'system-ui', 'sans-serif'], // ejemplo headline, ajustar si quieres
+        headline: ['"Playfair Display"', 'Georgia', 'serif'],
       }
     }
   },

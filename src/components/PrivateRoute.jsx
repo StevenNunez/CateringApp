@@ -1,11 +1,12 @@
 
 import { useContext } from 'react';
-import { Navigate, Outlet } from 'react-router-dom';
+import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { AuthContext } from '../contexts/AuthContext';
 import { ShoppingCart } from 'lucide-react';
 
 function PrivateRoute({ adminOnly = false }) {
   const { user, loading } = useContext(AuthContext);
+  const location = useLocation();
 
   if (loading) {
     return (
@@ -19,7 +20,8 @@ function PrivateRoute({ adminOnly = false }) {
   }
 
   if (!user) {
-    return <Navigate to="/login" replace />;
+    // Después del login vuelve a la página que pidió.
+    return <Navigate to="/login" replace state={{ from: location.pathname }} />;
   }
 
   if (adminOnly && user.role !== 'admin') {

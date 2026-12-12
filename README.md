@@ -31,6 +31,22 @@ Las cuentas demo son `demo@cateringapp.test` (cliente) y `admin-demo@cateringapp
 
 ## Desarrollo local
 
+**Sin AWS (modo simulado):** la app completa funciona con datos de prueba guardados en el navegador.
+
+```bash
+npm install
+npm run dev:mock        # http://localhost:5173
+npm run test:ui:mock    # en otra terminal: recorre la app en un navegador (13 pruebas)
+```
+
+- Cuentas: `demo@cateringapp.test` (cliente) y `admin-demo@cateringapp.test` (admin), contraseña `Demo1234`. Son solo del modo simulado.
+- Al registrarte, el código de verificación es `123456`.
+- `window.__mockReset()` en la consola del navegador reinicia los datos.
+- `?latency=0` en la URL quita la demora simulada.
+- El modo simulado reemplaza `src/api/backend.js` y `src/api/auth.js` por `src/mock/`, y aplica las mismas reglas de pedidos que la Lambda.
+
+**Con AWS:**
+
 ```bash
 npm install
 npm run test:unit          # lógica de pedidos contra DynamoDB Local (puerto 8000)

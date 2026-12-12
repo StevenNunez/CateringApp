@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useContext } from 'react';
 import { AuthContext } from '../contexts/AuthContext';
 import { Mail, Phone, Twitter, Instagram, Linkedin } from 'lucide-react';
+import { CONTACT_EMAIL, CONTACT_PHONE, CONTACT_PHONE_HREF } from '../constants/contact';
 
 function Footer() {
   const { user } = useContext(AuthContext);
@@ -22,52 +23,24 @@ function Footer() {
               <li className="flex items-center gap-2">
                 <Mail className="w-5 h-5 text-primary" />
                 <a
-                  href="mailto:soporte@cateringapps.com"
+                  href={`mailto:${CONTACT_EMAIL}`}
                   className="text-foreground hover:text-primary transition-colors duration-200"
                   aria-label="Enviar correo a soporte"
                 >
-                  soporte@cateringapps.com
+                  {CONTACT_EMAIL}
                 </a>
               </li>
               <li className="flex items-center gap-2">
                 <Phone className="w-5 h-5 text-primary" />
                 <a
-                  href="tel:+56912345678"
+                  href={CONTACT_PHONE_HREF}
                   className="text-foreground hover:text-primary transition-colors duration-200"
                   aria-label="Llamar al soporte"
                 >
-                  +56 9 1234 5678
+                  {CONTACT_PHONE}
                 </a>
               </li>
             </ul>
-            <form
-              className="mt-6"
-              onSubmit={(e) => {
-                e.preventDefault();
-                alert('¡Gracias por suscribirte!'); 
-              }}
-            >
-              <label htmlFor="newsletter" className="sr-only">
-                Suscríbete a nuestro newsletter
-              </label>
-              <div className="flex gap-2">
-                <input
-                  id="newsletter"
-                  type="email"
-                  placeholder="Ingresa tu correo"
-                  className="p-3 border border-secondary rounded-lg bg-background text-foreground focus:ring-2 focus:ring-primary w-full transition"
-                  aria-label="Correo para newsletter"
-                  required
-                />
-                <button
-                  type="submit"
-                  className="px-4 py-3 bg-primary text-foreground rounded-lg hover:bg-primary/90 transition-shadow duration-300 shadow-md"
-                  aria-label="Suscribirse al newsletter"
-                >
-                  Suscribir
-                </button>
-              </div>
-            </form>
           </div>
 
   

@@ -24,7 +24,7 @@ function Home() {
             src="/landin.jpg"
             alt="Mesa de catering con comida preparada"
             className="absolute inset-0 w-full h-full object-cover"
-            onError={(e) => (e.target.src = 'https://placehold.co/1200x800?text=Catering')}
+            fetchpriority="high"
           />
           <div className="absolute inset-0 bg-gradient-to-b from-black/60 to-black/40"></div>
           <div className="relative z-10 p-4 animate-fade-in">

@@ -35,9 +35,10 @@ function App() {
                 <Route path="/login" element={<LoginForm />} />
                 <Route path="/signup" element={<RegisterForm />} />
                 <Route path="/contact" element={<Contact />} />
+                {/* El menú es público: se puede mirar sin cuenta; el carrito pide login. */}
+                <Route path="/" element={<Home />} />
+                <Route path="/products" element={<Products />} />
                 <Route element={<PrivateRoute />}>
-                  <Route path="/" element={<Home />} />
-                  <Route path="/products" element={<Products />} />
                   <Route path="/orders" element={<Orders />} />
                 </Route>
                 <Route element={<PrivateRoute adminOnly />}>
@@ -50,6 +51,7 @@ function App() {
                     }
                   />
                 </Route>
+                <Route path="/register" element={<Navigate to="/signup" replace />} />
                 <Route path="/cart" element={<Navigate to="/products" replace />} />
                 <Route path="*" element={<Navigate to="/" replace />} />
               </Routes>
@@ -57,8 +59,9 @@ function App() {
           </main>
           <Footer />
           <ToastContainer
-            position="top-right"
+            position="bottom-right"
             autoClose={3000}
+            limit={3}
             hideProgressBar={false}
             newestOnTop
             closeOnClick

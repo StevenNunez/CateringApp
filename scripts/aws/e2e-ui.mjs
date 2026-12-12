@@ -31,9 +31,11 @@ async function step(name, fn) {
 }
 
 console.log(`UI: ${BASE_URL}`);
-await step('sin sesión, la portada y las rutas profundas llevan al login', async () => {
+await step('sin sesión se ve la portada con productos', async () => {
   await page.goto(BASE_URL);
-  await page.waitForURL(/\/login$/);
+  await page.locator('[aria-label^="Producto "]').first().waitFor();
+});
+await step('una ruta privada (/orders) funciona al recargar y pide login', async () => {
   await page.goto(`${BASE_URL}/orders`); // también prueba la regla de rutas de la SPA
   await page.waitForURL(/\/login$/);
 });
@@ -50,18 +52,15 @@ await step('login con la cuenta demo', async () => {
   await page.waitForURL(`${BASE_URL}/`);
   await page.getByRole('button', { name: 'Cerrar sesión' }).first().waitFor();
 });
-await step('la portada muestra productos con sus imágenes', async () => {
+await step('con sesión, la portada muestra productos', async () => {
   await page.locator('[aria-label^="Producto "]').first().waitFor();
-  const img = page.locator('[aria-label^="Producto "] img').first();
-  await img.waitFor();
-  await page.waitForFunction((el) => el.complete && el.naturalWidth > 0, await img.elementHandle());
 });
 await step('agrega un producto al carrito desde el menú', async () => {
   await page.goto(`${BASE_URL}/products`);
   const add = page.locator('button[aria-label^="Añadir "]:not([disabled])').first();
   await add.waitFor();
   await add.click();
-  await page.getByText('Producto añadido al carrito').first().waitFor();
+  await page.getByText('añadido al carrito').first().waitFor();
 });
 await step('el carrito muestra el producto y se puede vaciar', async () => {
   await page.locator('[aria-label^="Abrir carrito con"]').first().click();

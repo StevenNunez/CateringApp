@@ -71,3 +71,14 @@ export const formatDate = (value) => {
 /** Ordena por createdAt descendente (más reciente primero). */
 export const sortByCreatedAtDesc = (list) =>
   [...list].sort((a, b) => (toDate(b.createdAt)?.getTime() || 0) - (toDate(a.createdAt)?.getTime() || 0));
+
+/** "2026-12-20" -> "sábado 20 de diciembre de 2026" (fecha local). */
+export const formatLongDate = (value) => {
+  const date = toDate(value);
+  return date
+    ? date.toLocaleDateString('es-CL', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
+    : 'Sin fecha';
+};
+
+/** Código corto y estable para mostrar un pedido (no cambia al llegar pedidos nuevos). */
+export const orderCode = (id) => (id ? `#${String(id).replace(/-/g, '').slice(0, 6).toUpperCase()}` : '#—');
