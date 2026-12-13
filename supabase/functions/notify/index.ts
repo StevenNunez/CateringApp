@@ -96,6 +96,30 @@ ${rows}</table>
 <strong>Pagado:</strong> ${clp(paid)} · <strong>Saldo:</strong> ${clp(order.total - paid)}</p>`;
 }
 
+/** Cómo pagar: datos de transferencia y/o Mercado Pago (Panel → Pagos). */
+async function paymentHowTo(order: any, site: string) {
+  const { data: pay } = await db.from('payment_settings').select('*').maybeSingle();
+  const due = order.payment_plan === 'full' ? order.total : deposit(order.total);
+  const parts: string[] = [];
+  if (pay?.mercadopago_enabled) {
+    parts.push(`<p style="line-height:1.6;margin:0 0 8px"><strong>Con Mercado Pago:</strong> entra a <a href="${esc(site)}/orders">Mis pedidos</a> y toca “Pagar con Mercado Pago”.</p>`);
+  }
+  const rows = [
+    ['Banco', pay?.bank_name], ['Tipo de cuenta', pay?.account_type], ['N° de cuenta', pay?.account_number],
+    ['Titular', pay?.holder_name], ['RUT', pay?.holder_rut], ['Correo', pay?.transfer_email],
+  ].filter(([, v]) => v);
+  if (rows.length) {
+    parts.push(`<p style="line-height:1.6;margin:0 0 4px"><strong>Por transferencia:</strong></p>
+<table role="presentation" cellpadding="0" cellspacing="0" style="font-size:14px;margin:0 0 8px">${rows
+      .map(([k, v]) => `<tr><td style="padding:2px 12px 2px 0;color:#7a7268">${k}</td><td style="padding:2px 0"><strong>${esc(v)}</strong></td></tr>`)
+      .join('')}</table>
+<p style="line-height:1.6;margin:0 0 8px;font-size:13px">Indica <strong>${code(order.id)}</strong> en el comentario y después toca “Ya transferí” en Mis pedidos.</p>`);
+  }
+  if (!parts.length) return '';
+  return `<div style="background:#fdf6ec;border:1px solid #f1dcc0;border-radius:10px;padding:14px 16px;margin:16px 0">
+<p style="margin:0 0 8px;font-size:16px"><strong>Paga ${clp(due)} para reservar</strong></p>${parts.join('')}</div>`;
+}
+
 async function buildMails(kind: string, ref: string, s: Settings): Promise<Mail[]> {
   const site = (s.site_url || '').replace(/\/$/, '');
   const admins = (s.admin_emails || '').split(',').map((x) => x.trim()).filter(Boolean);
@@ -134,7 +158,7 @@ async function buildMails(kind: string, ref: string, s: Settings): Promise<Mail[
       title: '¡Gracias por tu pedido!',
       body: `<p style="line-height:1.6">Recibimos tu pedido <strong>${code(order.id)}</strong>. Para reservarlo, ${
         order.payment_plan === 'full' ? 'el pago total' : 'el abono del 50%'
-      } es de <strong>${clp(order.payment_plan === 'full' ? order.total : deposit(order.total))}</strong>. Puedes pagarlo desde <em>Mis pedidos</em> (Mercado Pago o transferencia, según lo disponible); al recibirlo confirmamos tu pedido.</p>${orderTable(order)}`,
+      } es de <strong>${clp(order.payment_plan === 'full' ? order.total : deposit(order.total))}</strong>${order.payment_plan === 'full' ? '' : '; el resto se paga el día de la entrega'}. Al recibir tu pago confirmamos el pedido y te avisamos por correo cada cambio de estado.</p>${await paymentHowTo(order, site)}${orderTable(order)}`,
       cta: site ? { label: 'Ver mis pedidos', href: `${site}/orders` } : undefined,
     }];
     for (const to of admins) {

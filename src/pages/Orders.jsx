@@ -6,6 +6,7 @@ import { useNavigate, Link, useSearchParams } from 'react-router-dom';
 import { ShoppingBag, Calendar, Clock, MapPin, Users, Wallet } from 'lucide-react';
 import { listOrders, isAuthError, getPaymentSettings, confirmMercadoPago } from '../api/backend';
 import PayOptions from '../components/PayOptions';
+import { hasBankData } from '../shared/payments';
 import ProductImage from '../components/ProductImage';
 import { formatPrice, formatLongDate, orderCode, sortByCreatedAtDesc } from '../utils/format';
 import OrderProgress from '../components/OrderProgress';
@@ -37,10 +38,11 @@ export function PaymentBox({ order, settings, onPaid }) {
         <dd className="text-right font-semibold">{formatPrice(p.balance)}</dd>
       </dl>
       <PayOptions order={order} settings={settings} onPaid={onPaid} />
-      {p.state === 'unpaid' && !settings?.mercadopagoEnabled && !settings?.bankName && (
+      {p.state === 'unpaid' && settings && !settings.mercadopagoEnabled && !hasBankData(settings) && order.status !== 'Cancelled' && (
         <p className="mt-2 text-xs">
           Para reservar, {order.paymentPlan === 'full' ? 'el pago total' : `el abono del ${DEPOSIT_PERCENT}%`} es de{' '}
-          <strong>{formatPrice(dueNow)}</strong>. Te contactaremos para coordinarlo.
+          <strong>{formatPrice(dueNow)}</strong>. Estamos activando los medios de pago: los datos para pagar aparecerán aquí
+          mismo apenas estén listos.
         </p>
       )}
     </div>

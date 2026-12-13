@@ -7,6 +7,7 @@ import DemoBanner from './components/DemoBanner';
 import Footer from './components/Footer'; 
 import Home from './pages/Home';
 import Products from './pages/Products';
+import BuildMenu from './pages/BuildMenu';
 import LoginForm from './components/LoginForm';
 import RegisterForm from './components/RegisterForm';
 import Orders from './pages/Orders';
@@ -40,6 +41,7 @@ function App() {
                 {/* El menú es público: se puede mirar sin cuenta; el carrito pide login. */}
                 <Route path="/" element={<Home />} />
                 <Route path="/products" element={<Products />} />
+                <Route path="/arma-tu-menu" element={<BuildMenu />} />
                 <Route element={<PrivateRoute />}>
                   <Route path="/orders" element={<Orders />} />
                 </Route>

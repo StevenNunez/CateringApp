@@ -15,6 +15,7 @@ import {
   updateOrderStatus,
   updateOrderPayment,
   uploadProductImage,
+  getPaymentSettings,
   isAuthError,
 } from '../api/backend';
 import { formatPrice, formatDate, isSameDay, sortByCreatedAtDesc, orderCode } from '../utils/format';
@@ -22,7 +23,9 @@ import { CATEGORIES, categoryLabel } from '../constants/categories';
 import { ORDER_STATUSES, getStatusText, getStatusColor } from '../constants/orderStatus';
 import ProductImage from './ProductImage';
 import MenusAdmin from './MenusAdmin';
+import { illustrationFor } from '../utils/images';
 import PaymentSettingsAdmin from './PaymentSettingsAdmin';
+import { canCustomersPay } from '../shared/payments';
 import MenuItemsList from './MenuItemsList';
 import { serviceLabel, paymentSummary, DEPOSIT_PERCENT } from '../shared/pricing';
 
@@ -101,6 +104,11 @@ function AdminDashboard() {
   const [products, setProducts] = useState([]);
   const [orders, setOrders] = useState([]);
   const [activeTab, setActiveTab] = useState('products');
+  const [paySettings, setPaySettings] = useState(null);
+
+  useEffect(() => {
+    getPaymentSettings().then(setPaySettings, () => setPaySettings(null));
+  }, []);
   const [selectedDate, setSelectedDate] = useState(null);
   const [form, setForm] = useState({
     name: '',
@@ -318,6 +326,18 @@ function AdminDashboard() {
       {error && (
         <div className="mb-6 p-4 bg-red-100 dark:bg-red-900/50 text-red-500 dark:text-red-400 rounded-lg text-center animate-fade-in">
           {error}
+        </div>
+      )}
+
+      {paySettings && !canCustomersPay(paySettings) && (
+        <div className="max-w-3xl mx-auto mb-6 p-4 rounded-lg border border-red-200 bg-red-50 text-red-800 flex flex-col sm:flex-row items-center gap-3" role="alert">
+          <p className="flex-1 text-sm">
+            <strong>Tus clientes todavía no pueden pagar.</strong> Completa los datos de transferencia (banco, número de
+            cuenta, titular y RUT) o activa Mercado Pago. Mientras tanto, no ven cómo pagar el abono.
+          </p>
+          <button onClick={() => setActiveTab('payments')} className="px-4 py-2 rounded-lg bg-red-600 text-white font-semibold">
+            Completar pagos
+          </button>
         </div>
       )}
 
@@ -577,11 +597,14 @@ function AdminDashboard() {
                   <ProductImage
                     src={product.imageUrl}
                     alt={product.name}
+                    fallback={illustrationFor(product.category)}
                     className="w-full h-48 object-cover rounded-lg mb-4"
                   />
                   <h3 className="text-xl font-headline font-semibold mb-2">{product.name}</h3>
                   <p className="text-muted dark:text-dark-muted">{formatPrice(product.price)}</p>
-                  <p className="text-muted dark:text-dark-muted">Stock: {product.stock}</p>
+                  <p className="text-muted dark:text-dark-muted">
+                    {product.category === 'Service' ? 'Servicio (sin stock)' : `Stock: ${product.stock}`}
+                  </p>
                   <p className="text-muted dark:text-dark-muted">Categoría: {categoryLabel(product.category)}</p>
                   {product.isVegetarian && (
                     <p className="text-green-600 dark:text-green-400 flex items-center gap-1">
@@ -977,7 +1000,7 @@ function AdminDashboard() {
 
       {activeTab === 'menus' && <MenusAdmin products={products} />}
 
-      {activeTab === 'payments' && <PaymentSettingsAdmin />}
+      {activeTab === 'payments' && <PaymentSettingsAdmin onSaved={setPaySettings} />}
 
       {showDeleteConfirm && (
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">

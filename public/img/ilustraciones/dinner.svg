@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" role="img" aria-label="Cena">
+  <defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2f2a44"/><stop offset="1" stop-color="#4a3b5c"/></linearGradient>
+  <radialGradient id="glow" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#ffd27a" stop-opacity=".7"/><stop offset="1" stop-color="#ffd27a" stop-opacity="0"/></radialGradient></defs>
+  <rect width="400" height="300" fill="url(#bg)"/>
+  <circle cx="320" cy="95" r="60" fill="url(#glow)"/>
+  <rect x="308" y="105" width="24" height="95" rx="4" fill="#fff4dc"/>
+  <path d="M320 70c-12 14-8 30 0 32 8-2 12-18 0-32z" fill="#ffb347"/>
+  <rect x="0" y="215" width="400" height="85" fill="#1f1b2e"/>
+  <ellipse cx="170" cy="200" rx="120" ry="40" fill="#fffaf2"/>
+  <ellipse cx="170" cy="196" rx="92" ry="28" fill="#efe6da"/>
+  <path d="M110 195c5-25 70-30 90-10 10 12-5 25-45 25s-48-5-45-15z" fill="#7a3520"/>
+  <path d="M125 190c15-10 45-12 62-2" stroke="#a24c2c" stroke-width="5" fill="none" stroke-linecap="round"/>
+  <ellipse cx="225" cy="194" rx="28" ry="14" fill="#f4c542"/>
+  <path d="M200 182c6-8 18-8 22 0M230 178c6-8 18-6 20 2" stroke="#3f8f3a" stroke-width="5" fill="none" stroke-linecap="round"/>
+  <path d="M70 90h46c0 40-10 58-23 58S70 130 70 90z" fill="#9b1c3a" opacity=".95"/>
+  <path d="M70 90h46" stroke="#f3d9e2" stroke-width="3"/>
+  <path d="M93 148v52M78 202h30" stroke="#f3d9e2" stroke-width="5" stroke-linecap="round"/>
+</svg>

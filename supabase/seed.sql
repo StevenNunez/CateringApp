@@ -52,3 +52,10 @@ from (values
 ) as v(menu, product, portions)
 join new_menus nm on nm.name = v.menu
 where exists (select 1 from public.products p where p.name = v.product);
+
+-- Servicio de garzones (categoría 'Service': no usa stock). El precio se cambia en Panel → Productos.
+insert into public.products (name, description, price, stock, category, is_vegetarian, is_combo)
+select 'Servicio de garzón',
+       'Un garzón para servir, reponer y retirar durante el evento (hasta 5 horas). Sugerimos 1 cada 15 personas.',
+       35000, 0, 'Service', false, false
+where not exists (select 1 from public.products where category = 'Service');

@@ -1,5 +1,5 @@
 import { useState, useEffect, useContext, useMemo } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
+import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { AuthContext } from '../contexts/AuthContext';
 import { toast } from 'react-toastify';
 import { Check, Users, Search } from 'lucide-react';
@@ -10,6 +10,7 @@ import { SERVICE_TYPES, serviceLabel, DEPOSIT_PERCENT } from '../shared/pricing'
 import { readCart, chooseMenu } from '../utils/cart';
 import { openCartEvent } from '../components/Navbar';
 import MenuItemsList from '../components/MenuItemsList';
+import { illustrationFor, menuCover } from '../utils/images';
 
 function Products() {
   const { user } = useContext(AuthContext);
@@ -58,6 +59,18 @@ function Products() {
         Elige el servicio y el menú para tu evento. Después indicas cuántas personas son, la fecha y el lugar, y puedes
         sumar bebidas, jugos o agua. Pagas el {DEPOSIT_PERCENT}% al reservar y el resto el día de la entrega.
       </p>
+      <div className="max-w-2xl mx-auto mb-6 flex flex-col sm:flex-row items-center justify-center gap-3 text-center">
+        <span className="text-sm">¿Quieres elegir tú los platos?</span>
+        <Link to="/arma-tu-menu" className="px-4 py-2 rounded-full border-2 border-primary font-semibold hover:bg-primary">
+          Arma tu propio menú
+        </Link>
+      </div>
+      {user?.role === 'admin' && (
+        <p className="max-w-2xl mx-auto mb-6 p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-sm text-center" role="status">
+          Estás como administrador: ves los menús como los ven los clientes. Los pedidos se hacen con una cuenta de cliente;
+          los menús se editan en el <Link to="/admin" className="underline font-semibold">panel</Link>.
+        </p>
+      )}
       {error && (
         <div className="mb-8 p-4 bg-red-100 text-red-600 rounded-lg text-center" role="alert">
           {error}
@@ -117,7 +130,7 @@ function Products() {
         ) : (
           visible.map((menu) => {
             const selected = selectedId === menu.id;
-            const cover = menu.imageUrl || menu.items.find((i) => i.product?.imageUrl)?.product.imageUrl;
+            const cover = menuCover(menu);
             return (
               <article
                 key={menu.id}
@@ -127,7 +140,7 @@ function Products() {
                 aria-label={`Menú ${menu.name}`}
               >
                 <div className="relative">
-                  <ProductImage src={cover} alt={menu.name} loading="lazy" className="w-full h-48 object-cover" />
+                  <ProductImage src={cover} fallback={illustrationFor(menu.serviceType)} alt={menu.name} loading="lazy" className="w-full h-48 object-cover" />
                   <span className="absolute top-2 left-2 px-2.5 py-0.5 text-xs font-medium bg-background/90 rounded-full">
                     {serviceLabel(menu.serviceType)}
                   </span>

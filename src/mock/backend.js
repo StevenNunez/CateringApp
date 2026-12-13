@@ -5,7 +5,7 @@
 import { db, save, delay, currentUser } from './store';
 import { DELIVERY_SLOTS, MAX_ORDERS_PER_SLOT, MIN_LEAD_MINUTES } from '../shared/rules';
 import { nowInBusinessTz, slotToMinutes, isValidDateString } from '../shared/rules';
-import { menuPricePerPerson, dueNow, amountDue } from '../shared/pricing';
+import { menuPricePerPerson, dueNow, amountDue, SERVICE_TYPES, CUSTOM_MIN_PEOPLE } from '../shared/pricing';
 
 export class ApiError extends Error {
   constructor(message, code) {
@@ -121,14 +121,15 @@ export async function getAvailableTimes(date) {
   });
 }
 
-export async function placeOrder({ menuId, peopleCount, eventDate, deliveryTime, address, extras = [], paymentPlan = 'deposit' }) {
-  await delay(700);
+function requireCustomer() {
   const u = requireUser();
-  const stored = db().menus.find((m) => m.id === menuId && m.active);
-  if (!stored) throw new ApiError('Ese menú ya no está disponible');
-  const menu = withProducts(stored);
+  if (u.role === 'admin') throw new ApiError('Los administradores no hacen pedidos. Usa una cuenta de cliente.');
+  return u;
+}
+
+/** Igual que create_order_internal en supabase/schema.sql. */
+async function createOrder(u, { menuId, menuName, serviceType, lines, pricePerPerson, peopleCount, eventDate, deliveryTime, address, extras, paymentPlan }) {
   if (!Number.isInteger(peopleCount) || peopleCount < 1 || peopleCount > 10000) throw new ApiError('Número de personas inválido');
-  if (peopleCount < menu.minPeople) throw new ApiError(`Este menú es para ${menu.minPeople} personas o más`);
   if (!isValidDateString(eventDate)) throw new ApiError('Fecha inválida (YYYY-MM-DD)');
   if (!DELIVERY_SLOTS.includes(deliveryTime)) throw new ApiError('Horario inválido');
   const addr = (address || '').trim();
@@ -136,22 +137,23 @@ export async function placeOrder({ menuId, peopleCount, eventDate, deliveryTime,
   if (!['deposit', 'full'].includes(paymentPlan)) throw new ApiError('Forma de pago inválida');
   if (!Array.isArray(extras) || extras.length > 30) throw new ApiError('Extras inválidos');
   if (!(await getAvailableTimes(eventDate)).includes(deliveryTime)) throw new ApiError('Ese horario ya no está disponible, elige otro');
-  if (!menu.items.length) throw new ApiError('Ese menú no tiene productos');
 
   const qty = new Map();
   extras.forEach((e) => qty.set(e.productId, (qty.get(e.productId) || 0) + e.quantity));
   const extraLines = [...qty].map(([productId, quantity]) => {
     const p = db().products.find((x) => x.id === productId);
     if (!p) throw new ApiError('Un extra ya no existe');
-    if (!Number.isInteger(quantity) || quantity < 1 || quantity > 1000) throw new ApiError(`Cantidad inválida para "${p.name}"`);
-    if (p.stock < quantity) throw new ApiError(`No hay stock suficiente de "${p.name}"`);
-    return { productId: p.id, name: p.name, price: p.price, quantity, imageUrl: p.imageUrl };
+    const service = p.category === 'Service';
+    if (!Number.isInteger(quantity) || quantity < 1 || quantity > (service ? 100 : 1000)) throw new ApiError(`Cantidad inválida para "${p.name}"`);
+    if (!service && p.stock < quantity) throw new ApiError(`No hay stock suficiente de "${p.name}"`);
+    return { productId: p.id, name: p.name, price: p.price, quantity, imageUrl: p.imageUrl, category: p.category };
   });
-  extraLines.forEach((l) => (db().products.find((x) => x.id === l.productId).stock -= l.quantity));
+  extraLines
+    .filter((l) => l.category !== 'Service')
+    .forEach((l) => (db().products.find((x) => x.id === l.productId).stock -= l.quantity));
   const key = `${eventDate}#${deliveryTime}`;
   db().slots[key] = (db().slots[key] || 0) + 1;
 
-  const pricePerPerson = menuPricePerPerson(menu);
   const total = pricePerPerson * peopleCount + extraLines.reduce((s, l) => s + l.price * l.quantity, 0);
   const now = new Date().toISOString();
   const order = {
@@ -163,11 +165,11 @@ export async function placeOrder({ menuId, peopleCount, eventDate, deliveryTime,
     deliveryTime,
     address: addr,
     peopleCount,
-    items: menu.items.map((i) => ({ productId: i.productId, name: i.product.name, price: i.product.price, portions: i.portions, imageUrl: i.product.imageUrl })),
+    items: lines,
     total,
-    menuId: menu.id,
-    menuName: menu.name,
-    serviceType: menu.serviceType,
+    menuId,
+    menuName,
+    serviceType,
     pricePerPerson,
     extras: extraLines,
     paymentPlan,
@@ -180,6 +182,50 @@ export async function placeOrder({ menuId, peopleCount, eventDate, deliveryTime,
   db().orders.push(order);
   save();
   return { id: order.id, total, status: order.status, eventDate, deliveryTime, paymentPlan, dueNow: dueNow(total, paymentPlan) };
+}
+
+export async function placeOrder({ menuId, peopleCount, eventDate, deliveryTime, address, extras = [], paymentPlan = 'deposit' }) {
+  await delay(700);
+  const u = requireCustomer();
+  const stored = db().menus.find((m) => m.id === menuId && m.active);
+  if (!stored) throw new ApiError('Ese menú ya no está disponible');
+  const menu = withProducts(stored);
+  if (!Number.isInteger(peopleCount) || peopleCount < 1 || peopleCount > 10000) throw new ApiError('Número de personas inválido');
+  if (peopleCount < menu.minPeople) throw new ApiError(`Este menú es para ${menu.minPeople} personas o más`);
+  if (!menu.items.length) throw new ApiError('Ese menú no tiene productos');
+  return createOrder(u, {
+    menuId: menu.id,
+    menuName: menu.name,
+    serviceType: menu.serviceType,
+    lines: menu.items.map((i) => ({ productId: i.productId, name: i.product.name, price: i.product.price, portions: i.portions, imageUrl: i.product.imageUrl })),
+    pricePerPerson: menuPricePerPerson(menu),
+    peopleCount, eventDate, deliveryTime, address, extras, paymentPlan,
+  });
+}
+
+/** Menú armado por el cliente. items: [{ productId, portions }] */
+export async function placeCustomOrder({ serviceType, items = [], peopleCount, eventDate, deliveryTime, address, extras = [], paymentPlan = 'deposit' }) {
+  await delay(700);
+  const u = requireCustomer();
+  if (!SERVICE_TYPES.includes(serviceType)) throw new ApiError('Tipo de servicio inválido');
+  if (!Array.isArray(items) || items.length === 0) throw new ApiError('Elige al menos un plato para tu menú');
+  if (items.length > 15) throw new ApiError('Tu menú puede tener hasta 15 platos');
+  if (!Number.isInteger(peopleCount) || peopleCount < 1 || peopleCount > 10000) throw new ApiError('Número de personas inválido');
+  if (peopleCount < CUSTOM_MIN_PEOPLE) throw new ApiError(`Los menús a tu medida son para ${CUSTOM_MIN_PEOPLE} personas o más`);
+  if (new Set(items.map((i) => i.productId)).size !== items.length) throw new ApiError('Hay platos repetidos en tu menú');
+  if (items.some((i) => !(i.portions > 0 && i.portions <= 10 && Number.isInteger(i.portions * 2)))) {
+    throw new ApiError('Las porciones van de ½ en ½, hasta 10 por persona');
+  }
+  const lines = items.map((i) => {
+    const p = db().products.find((x) => x.id === i.productId && x.category !== 'Service');
+    if (!p) throw new ApiError('Un plato de tu menú ya no está disponible');
+    return { productId: p.id, name: p.name, price: p.price, portions: i.portions, imageUrl: p.imageUrl };
+  });
+  const pricePerPerson = Math.round(lines.reduce((s, l) => s + l.price * l.portions, 0));
+  return createOrder(u, {
+    menuId: null, menuName: 'Menú a tu medida', serviceType, lines, pricePerPerson,
+    peopleCount, eventDate, deliveryTime, address, extras, paymentPlan,
+  });
 }
 
 export async function listOrders() {

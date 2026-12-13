@@ -2,11 +2,11 @@ import { useState, useEffect, useContext, useRef, useMemo } from 'react';
 import { AuthContext } from '../contexts/AuthContext';
 import { Link, useNavigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
-import { ShoppingCart, Minus, Plus, X, Calendar, Clock, MapPin, Users, ChevronDown, Trash2 } from 'lucide-react';
-import { listMenus, listProducts, getAvailableTimes, placeOrder, isAuthError } from '../api/backend';
+import { ShoppingCart, Minus, Plus, X, Calendar, Clock, MapPin, Users, ChevronDown, Trash2, ConciergeBell } from 'lucide-react';
+import { listMenus, listProducts, getAvailableTimes, placeOrder, placeCustomOrder, isAuthError } from '../api/backend';
 import { formatPrice, parseLocalDate, toLocalDateString } from '../utils/format';
 import { readCart, writeCart, clearCart } from '../utils/cart';
-import { menuPricePerPerson, serviceLabel, depositAmount, DEPOSIT_PERCENT } from '../shared/pricing';
+import { menuPricePerPerson, serviceLabel, depositAmount, DEPOSIT_PERCENT, CUSTOM_MIN_PEOPLE, suggestedWaiters } from '../shared/pricing';
 import { categoryLabel } from '../constants/categories';
 import MenuItemsList from './MenuItemsList';
 
@@ -16,7 +16,7 @@ const inputClass = (invalid) =>
   }`;
 
 /** Orden de los extras: primero lo que más se agrega (bebidas), después el resto. */
-const EXTRA_ORDER = ['Beverages', 'Desserts', 'Breakfast', 'Lunch', 'Dinner', 'Combos'];
+const EXTRA_ORDER = ['Beverages', 'Desserts', 'Breakfast', 'Lunch', 'Dinner', 'Combos']; // 'Service' va aparte (garzones)
 const extraRank = (c) => {
   const i = EXTRA_ORDER.indexOf(c);
   return i < 0 ? EXTRA_ORDER.length : i;
@@ -121,12 +121,23 @@ function CartModal({ isOpen, onClose }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [eventDate, user]);
 
-  const menu = useMemo(() => menus.find((m) => m.id === cart?.menuId) || null, [menus, cart]);
+  // El menú del pedido: uno de la carta o el que armó el cliente.
+  const menu = useMemo(() => {
+    if (cart?.custom) {
+      const items = Object.entries(cart.custom.items || {})
+        .map(([productId, portions]) => ({ productId, portions, product: products.find((p) => p.id === productId) }))
+        .filter((i) => i.product && i.portions > 0);
+      if (!items.length) return null;
+      return { id: null, custom: true, name: 'Menú a tu medida', serviceType: cart.custom.serviceType, minPeople: CUSTOM_MIN_PEOPLE, items };
+    }
+    return menus.find((m) => m.id === cart?.menuId) || null;
+  }, [menus, products, cart]);
+  const waiter = useMemo(() => products.find((p) => p.category === 'Service') || null, [products]);
   const menuProductIds = useMemo(() => new Set(menu?.items.map((i) => i.productId)), [menu]);
   const extraOptions = useMemo(
     () =>
       products
-        .filter((p) => !menuProductIds.has(p.id))
+        .filter((p) => !menuProductIds.has(p.id) && p.category !== 'Service')
         .sort((a, b) => extraRank(a.category) - extraRank(b.category) || a.name.localeCompare(b.name, 'es')),
     [products, menuProductIds]
   );
@@ -142,6 +153,9 @@ function CartModal({ isOpen, onClose }) {
   const perPerson = menu ? menuPricePerPerson(menu) : 0;
   const menuTotal = perPerson * people;
   const extrasSum = extras.reduce((s, e) => s + e.product.price * e.quantity, 0);
+  const waiters = waiter ? cart?.extras?.[waiter.id] || 0 : 0;
+  const otherExtras = extras.filter((e) => e.product.category !== 'Service');
+  const otherExtrasSum = otherExtras.reduce((s, e) => s + e.product.price * e.quantity, 0);
   const total = menuTotal + extrasSum;
   const deposit = depositAmount(total);
   const payNow = paymentPlan === 'full' ? total : deposit;
@@ -153,7 +167,7 @@ function CartModal({ isOpen, onClose }) {
     writeCart(next);
   };
   const setExtra = (product, quantity) => {
-    const q = Math.max(0, Math.min(quantity, product.stock, 1000));
+    const q = Math.max(0, Math.min(quantity, product.category === 'Service' ? 100 : product.stock, 1000));
     const next = { ...(cart.extras || {}) };
     if (q > 0) next[product.id] = q;
     else delete next[product.id];
@@ -166,7 +180,7 @@ function CartModal({ isOpen, onClose }) {
       setTriedSubmit(true);
       toast.error(
         peopleInvalid && people > 0 && people < menu.minPeople
-          ? `Este menú es para ${menu.minPeople} personas o más.`
+          ? `${menu.custom ? 'Los menús a tu medida son' : 'Este menú es'} para ${menu.minPeople} personas o más.`
           : 'Completa los datos marcados en rojo.'
       );
       return;
@@ -178,15 +192,21 @@ function CartModal({ isOpen, onClose }) {
     setSubmitting(true);
     try {
       // La base recalcula precios, total y stock: aquí solo van las elecciones del cliente.
-      const result = await placeOrder({
-        menuId: menu.id,
+      const common = {
         peopleCount: people,
         eventDate,
         deliveryTime,
         address: address.trim(),
         extras: extras.map((e) => ({ productId: e.product.id, quantity: e.quantity })),
         paymentPlan,
-      });
+      };
+      const result = menu.custom
+        ? await placeCustomOrder({
+            serviceType: menu.serviceType,
+            items: menu.items.map((i) => ({ productId: i.productId, portions: Number(i.portions) })),
+            ...common,
+          })
+        : await placeOrder({ menuId: menu.id, ...common });
       clearCart();
       setEventDate('');
       setDeliveryTime('');
@@ -194,7 +214,7 @@ function CartModal({ isOpen, onClose }) {
       setPaymentPlan('deposit');
       setTriedSubmit(false);
       toast.success(
-        `¡Pedido recibido! Para reservarlo, el pago ${paymentPlan === 'full' ? 'total' : `del abono (${DEPOSIT_PERCENT}%)`} es de ${formatPrice(result?.dueNow ?? payNow)}. Te contactaremos para coordinarlo.`,
+        `¡Pedido recibido! Para reservarlo, paga ${paymentPlan === 'full' ? 'el total' : `el abono (${DEPOSIT_PERCENT}%)`} de ${formatPrice(result?.dueNow ?? payNow)} aquí en "Mis pedidos". También te lo enviamos por correo.`,
         { autoClose: 9000 }
       );
       onClose();
@@ -213,9 +233,14 @@ function CartModal({ isOpen, onClose }) {
       <ShoppingCart className="w-16 h-16 text-muted mb-4" />
       <p className="text-xl font-headline font-semibold mb-2">Aún no eliges un menú</p>
       <p className="text-muted mb-6">Elige un desayuno, almuerzo o cena y aquí armas tu pedido.</p>
-      <Link to="/products" onClick={onClose} className="px-6 py-3 bg-primary rounded-lg shadow-md hover:bg-primary/90">
-        Ver menús
-      </Link>
+      <div className="flex flex-wrap gap-3 justify-center">
+        <Link to="/products" onClick={onClose} className="px-6 py-3 bg-primary rounded-lg shadow-md hover:bg-primary/90">
+          Ver menús
+        </Link>
+        <Link to="/arma-tu-menu" onClick={onClose} className="px-6 py-3 border-2 border-primary rounded-lg hover:bg-primary">
+          Arma tu menú
+        </Link>
+      </div>
     </div>
   );
 
@@ -268,9 +293,15 @@ function CartModal({ isOpen, onClose }) {
                 </div>
                 <MenuItemsList items={menu.items} className="mt-2" />
                 <div className="mt-3 flex gap-4 text-sm">
-                  <Link to="/products" onClick={onClose} className="text-primary font-medium hover:underline">
-                    Cambiar menú
-                  </Link>
+                  {menu.custom ? (
+                    <Link to="/arma-tu-menu" onClick={onClose} className="text-primary font-medium hover:underline">
+                      Editar mi menú
+                    </Link>
+                  ) : (
+                    <Link to="/products" onClick={onClose} className="text-primary font-medium hover:underline">
+                      Cambiar menú
+                    </Link>
+                  )}
                   <button
                     onClick={() => {
                       clearCart();
@@ -307,6 +338,57 @@ function CartModal({ isOpen, onClose }) {
                 )}
               </div>
 
+              {/* Garzones */}
+              {waiter && (
+                <section aria-label="Servicio de garzones" className="rounded-lg border border-secondary p-4">
+                  <div className="flex items-start gap-3">
+                    <ConciergeBell className="w-6 h-6 text-primary shrink-0" aria-hidden="true" />
+                    <div className="flex-1">
+                      <p className="font-medium">¿Quieres garzones?</p>
+                      <p className="text-xs text-muted">
+                        {waiter.description || 'Sirven, reponen y retiran durante el evento.'} {formatPrice(waiter.price)} c/u.
+                        {people > 0 && ` Para ${people} personas sugerimos ${suggestedWaiters(people)}.`}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="mt-3 flex items-center justify-between gap-3">
+                    {people > 0 && waiters !== suggestedWaiters(people) ? (
+                      <button
+                        type="button"
+                        onClick={() => setExtra(waiter, suggestedWaiters(people))}
+                        className="text-sm text-primary font-medium hover:underline"
+                      >
+                        Usar sugerencia ({suggestedWaiters(people)})
+                      </button>
+                    ) : (
+                      <span />
+                    )}
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setExtra(waiter, waiters - 1)}
+                        disabled={waiters === 0}
+                        className="p-1.5 bg-secondary rounded-md hover:bg-primary disabled:opacity-40"
+                        aria-label="Quitar un garzón"
+                      >
+                        <Minus className="w-4 h-4" />
+                      </button>
+                      <span className="w-14 text-center text-sm font-medium" aria-live="polite">
+                        {waiters} {waiters === 1 ? 'garzón' : 'garzones'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setExtra(waiter, waiters + 1)}
+                        className="p-1.5 bg-secondary rounded-md hover:bg-primary"
+                        aria-label="Agregar un garzón"
+                      >
+                        <Plus className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                </section>
+              )}
+
               {/* Extras */}
               <section aria-label="Extras">
                 <button
@@ -319,13 +401,13 @@ function CartModal({ isOpen, onClose }) {
                     <span className="block text-xs text-muted">Jugos, bebidas, agua u otros productos que no trae el menú</span>
                   </span>
                   <span className="flex items-center gap-2 text-sm">
-                    {extras.length > 0 && <span className="font-semibold">{formatPrice(extrasSum)}</span>}
+                    {otherExtras.length > 0 && <span className="font-semibold">{formatPrice(otherExtrasSum)}</span>}
                     <ChevronDown className={`w-5 h-5 transition-transform ${showExtras ? 'rotate-180' : ''}`} />
                   </span>
                 </button>
-                {(showExtras ? extraOptions : extras.map((e) => e.product)).length > 0 && (
+                {(showExtras ? extraOptions : otherExtras.map((e) => e.product)).length > 0 && (
                   <ul className="mt-2 divide-y divide-secondary">
-                    {(showExtras ? extraOptions : extras.map((e) => e.product)).map((p) => {
+                    {(showExtras ? extraOptions : otherExtras.map((e) => e.product)).map((p) => {
                       const q = cart.extras?.[p.id] || 0;
                       return (
                         <li key={p.id} className="flex items-center gap-3 py-2" aria-label={`Extra ${p.name}`}>
@@ -465,10 +547,18 @@ function CartModal({ isOpen, onClose }) {
                 </span>
                 <span>{formatPrice(menuTotal)}</span>
               </div>
-              {extras.length > 0 && (
+              {otherExtras.length > 0 && (
                 <div className="flex justify-between">
-                  <span>Extras ({extras.reduce((s, e) => s + e.quantity, 0)})</span>
-                  <span>{formatPrice(extrasSum)}</span>
+                  <span>Extras ({otherExtras.reduce((s, e) => s + e.quantity, 0)})</span>
+                  <span>{formatPrice(otherExtrasSum)}</span>
+                </div>
+              )}
+              {waiters > 0 && (
+                <div className="flex justify-between">
+                  <span>
+                    Garzones: {formatPrice(waiter.price)} × {waiters}
+                  </span>
+                  <span>{formatPrice(waiter.price * waiters)}</span>
                 </div>
               )}
               <div className="flex justify-between font-semibold text-lg pt-1">

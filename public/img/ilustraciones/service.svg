@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" role="img" aria-label="Servicio de garzones">
+  <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e5e7eb"/><stop offset="1" stop-color="#c7cbd4"/></linearGradient></defs>
+  <rect width="400" height="300" fill="url(#bg)"/>
+  <path d="M150 300v-95c0-30 25-50 50-50s50 20 50 50v95z" fill="#1f2937"/>
+  <path d="M185 160l15 40 15-40z" fill="#fff"/>
+  <path d="M188 168l12 8 12-8-12 10z" fill="#111827"/>
+  <path d="M184 176l16 6 16-6-16 10z" fill="#991b1b"/>
+  <circle cx="200" cy="118" r="34" fill="#e8b48a"/>
+  <path d="M166 112c0-26 16-38 34-38s34 12 34 38c-10-14-24-18-34-18s-24 4-34 18z" fill="#3b2a20"/>
+  <path d="M250 200c25-5 50-15 70-35" stroke="#1f2937" stroke-width="26" stroke-linecap="round" fill="none"/>
+  <circle cx="325" cy="160" r="14" fill="#fff"/>
+  <ellipse cx="325" cy="146" rx="62" ry="9" fill="#cbd5e1" stroke="#94a3b8" stroke-width="3"/>
+  <path d="M290 140c0-30 70-30 70 0z" fill="#e2e8f0" stroke="#94a3b8" stroke-width="3"/>
+  <circle cx="325" cy="108" r="6" fill="#94a3b8"/>
+  <path d="M150 210c-20 0-40-10-55-25" stroke="#1f2937" stroke-width="26" stroke-linecap="round" fill="none"/>
+  <path d="M60 150h40l-6 40H66z" fill="#fff" opacity=".85"/><path d="M63 162h34l-4 26H67z" fill="#f4c542"/>
+</svg>

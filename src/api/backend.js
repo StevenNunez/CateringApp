@@ -190,6 +190,22 @@ export async function placeOrder({ menuId, peopleCount, eventDate, deliveryTime,
   );
 }
 
+/** Pedido de un menú armado por el cliente. items: [{ productId, portions }] */
+export async function placeCustomOrder({ serviceType, items, peopleCount, eventDate, deliveryTime, address, extras = [], paymentPlan = 'deposit' }) {
+  return unwrap(
+    await supabase.rpc('place_custom_order', {
+      p_service_type: serviceType,
+      p_items: items,
+      p_people_count: peopleCount,
+      p_event_date: eventDate,
+      p_delivery_time: deliveryTime,
+      p_address: address,
+      p_extras: extras,
+      p_payment_plan: paymentPlan,
+    })
+  );
+}
+
 /** Pedidos visibles: los propios para un cliente, todos para un admin (lo decide RLS). */
 export async function listOrders() {
   return unwrap(await supabase.from('orders').select('*').order('created_at', { ascending: false })).map(toOrder);

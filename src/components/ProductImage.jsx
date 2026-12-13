@@ -3,11 +3,10 @@ import { UtensilsCrossed } from 'lucide-react';
 import { resolveImageUrl } from '../api/backend';
 
 /**
- * Imagen de producto: acepta URLs http o rutas de S3 ("products/…").
- * Si no hay imagen o no carga, muestra un recuadro con ícono (sin depender de
- * servicios externos de placeholders).
+ * Imagen de producto o menú. Si no hay foto o no carga, muestra la ilustración
+ * `fallback` (ver utils/images.js) o, sin ella, un recuadro con ícono.
  */
-function ProductImage({ src, alt, className = '', size, ...rest }) {
+function ProductImage({ src, alt, className = '', size, fallback, ...rest }) {
   const [url, setUrl] = useState(/^(https?:|data:)/.test(src || '') ? src : null);
   const [failed, setFailed] = useState(false);
 
@@ -21,6 +20,10 @@ function ProductImage({ src, alt, className = '', size, ...rest }) {
       cancelled = true;
     };
   }, [src]);
+
+  if ((!url || failed) && fallback) {
+    return <img src={fallback} alt={alt || 'Ilustración'} className={className} {...rest} />;
+  }
 
   if (!url || failed) {
     const small = size === '48x48';

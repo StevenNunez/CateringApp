@@ -66,6 +66,7 @@ function Navbar() {
     ? [
         { to: '/', label: 'Inicio', end: true },
         { to: '/products', label: 'Menús' },
+        { to: '/arma-tu-menu', label: 'Arma tu menú' },
         { to: '/contact', label: 'Contacto' },
       ]
     : user.role === 'admin'
@@ -73,6 +74,7 @@ function Navbar() {
       : [
           { to: '/', label: 'Inicio', end: true },
           { to: '/products', label: 'Menús' },
+          { to: '/arma-tu-menu', label: 'Arma tu menú' },
           { to: '/orders', label: 'Mis Pedidos' },
         ];
 

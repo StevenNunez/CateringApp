@@ -101,7 +101,7 @@ test('al registrarse se crea el perfil con rol user y su nombre', async () => {
 });
 
 test('un visitante ve el catálogo y los menús, pero no puede escribir ni pedir', async () => {
-  assert.equal((await rows(null, 'select count(*)::int as n from products'))[0].n, 14);
+  assert.equal((await rows(null, 'select count(*)::int as n from products'))[0].n, 15); // 14 + garzón
   assert.equal((await rows(null, 'select count(*)::int as n from menus'))[0].n, 5);
   assert.ok((await rows(null, 'select count(*)::int as n from menu_items'))[0].n >= 10);
   await denied(rows(null, `insert into products (name, price) values ('x', 1)`));
@@ -357,4 +357,43 @@ test('pagos: datos bancarios, Mercado Pago (monto, una vez por pago, tope) y avi
   assert.deepEqual(o2, { amount_paid: r.total, transfer_reported_at: null });
   await assert.rejects(prep(ana), /ya está pagado/);
   await assert.rejects(rows(ana, 'select report_transfer($1)', [r.id]), /ya está pagado/);
+});
+
+test('el admin no hace pedidos; menú a tu medida y garzones', async () => {
+  const m = await menu('Almuerzo Peruano');
+  await assert.rejects(
+    rows(jefa, `select place_menu_order($1, 10, $2, '14:00', 'Calle 123')`, [m.id, futureDate(60)]),
+    /administradores no hacen pedidos/
+  );
+  await denied(rows(ana, `select create_order_internal($1, null, 'x', 'Lunch', '[]', 1, 10, $2, '12:00', 'Calle 123', '[]', 'deposit')`,
+    [ana, futureDate(60)]));
+
+  const chaufa = await product('Arroz Chaufa');
+  const chicha = await product('Chicha Morada');
+  const garzon = (await admin.query(`select * from products where category = 'Service'`)).rows[0];
+  const custom = (uid, items, people = 12, extras = [], slot = '10:00', date = futureDate(61)) =>
+    rows(uid, `select place_custom_order('Lunch', $1, $2, $3, $4, 'Calle Demo 123', $5) as r`,
+      [JSON.stringify(items), people, date, slot, JSON.stringify(extras)]).then((x) => x[0].r);
+
+  await assert.rejects(custom(jefa, [{ productId: chaufa.id, portions: 1 }]), /administradores/);
+  await assert.rejects(custom(ana, []), /al menos un plato/);
+  await assert.rejects(custom(ana, [{ productId: chaufa.id, portions: 1 }], 5), /10 personas o más/);
+  await assert.rejects(custom(ana, [{ productId: chaufa.id, portions: 0.3 }]), /½ en ½/);
+  await assert.rejects(custom(ana, [{ productId: garzon.id, portions: 1 }]), /ya no está disponible/);
+  await assert.rejects(
+    custom(ana, [{ productId: chaufa.id, portions: 1 }, { productId: chaufa.id, portions: 1 }]), /repetidos/);
+
+  const before = await stocks();
+  const r = await custom(ana, [{ productId: chaufa.id, portions: 1.5 }, { productId: chicha.id, portions: 1 }], 12,
+    [{ productId: garzon.id, quantity: 2 }]);
+  const perPerson = Math.round(chaufa.price * 1.5 + chicha.price);
+  assert.equal(r.total, perPerson * 12 + garzon.price * 2);
+  const [o] = await rows(ana, 'select menu_id, menu_name, service_type, price_per_person, items, extras from orders where id = $1', [r.id]);
+  assert.equal(o.menu_id, null);
+  assert.equal(o.menu_name, 'Menú a tu medida');
+  assert.equal(o.price_per_person, perPerson);
+  assert.equal(o.items.length, 2);
+  assert.equal(o.extras[0].category, 'Service');
+  // los platos del menú y los garzones no descuentan stock
+  assert.deepEqual(await stocks(), before);
 });

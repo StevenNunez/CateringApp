@@ -5,7 +5,7 @@ import { payWithMercadoPago, reportTransfer } from '../api/backend';
 import { amountDue, DEPOSIT_PERCENT } from '../shared/pricing';
 import { formatPrice } from '../utils/format';
 
-const hasBankData = (s) => Boolean(s?.bankName && s?.accountNumber && s?.holderName);
+import { hasBankData } from '../shared/payments';
 
 /**
  * Formas de pago de un pedido para el cliente: Mercado Pago (si está activo) y
@@ -13,7 +13,7 @@ const hasBankData = (s) => Boolean(s?.bankName && s?.accountNumber && s?.holderN
  */
 export default function PayOptions({ order, settings, onPaid }) {
   const [busy, setBusy] = useState(null);
-  const [showBank, setShowBank] = useState(false);
+  const [openBank, setShowBank] = useState(null); // null: abierto si es la única opción
   const due = amountDue(order, 'due');
   const all = amountDue(order, 'all');
   if (!settings || all <= 0 || order.status === 'Cancelled') return null;
@@ -21,6 +21,7 @@ export default function PayOptions({ order, settings, onPaid }) {
   const bankOn = hasBankData(settings);
   if (!mpOn && !bankOn) return null;
   const isDeposit = due < all;
+  const showBank = openBank ?? !mpOn;
 
   const payMp = async (mode) => {
     setBusy(mode);
@@ -98,7 +99,7 @@ export default function PayOptions({ order, settings, onPaid }) {
         <div>
           <button
             type="button"
-            onClick={() => setShowBank((v) => !v)}
+            onClick={() => setShowBank(!showBank)}
             aria-expanded={showBank}
             className="inline-flex items-center gap-2 text-sm font-semibold underline underline-offset-2"
           >

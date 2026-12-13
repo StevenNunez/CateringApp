@@ -6,6 +6,7 @@ import { useMenus } from '../hooks/useMenus';
 import { serviceLabel } from '../shared/pricing';
 import { formatPrice } from '../utils/format';
 import ProductImage from '../components/ProductImage';
+import { illustrationFor, menuCover } from '../utils/images';
 
 function Home() {
   const { menus, loading, error } = useMenus();
@@ -132,7 +133,8 @@ function Home() {
                     aria-label={`Menú ${menu.name}`}
                   >
                     <ProductImage
-                      src={menu.imageUrl || menu.items.find((i) => i.product?.imageUrl)?.product.imageUrl}
+                      src={menuCover(menu)}
+                      fallback={illustrationFor(menu.serviceType)}
                       alt={menu.name}
                       className="w-full h-56 object-cover transition-transform duration-300 hover:scale-105"
                     />

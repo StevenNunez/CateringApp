@@ -152,5 +152,16 @@
     "isVegetarian": false,
     "isCombo": false,
     "sourceImageUrl": "https://storage.googleapis.com/catering-app-ls.firebasestorage.app/products/1754676812692.jpg"
+  },
+  {
+    "sourceId": "svc-garzon",
+    "name": "Servicio de garzón",
+    "description": "Un garzón para servir, reponer y retirar durante el evento (hasta 5 horas). Sugerimos 1 cada 15 personas.",
+    "price": 35000,
+    "stock": 0,
+    "category": "Service",
+    "isVegetarian": false,
+    "isCombo": false,
+    "sourceImageUrl": null
   }
 ]

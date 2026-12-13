@@ -1,14 +1,16 @@
 import { useState } from 'react';
 import { toast } from 'react-toastify';
 import { Plus, Trash2, Pencil, Eye, EyeOff } from 'lucide-react';
-import { createMenu, updateMenu, deleteMenu } from '../api/backend';
+import { createMenu, updateMenu, deleteMenu, uploadProductImage } from '../api/backend';
+import ProductImage from './ProductImage';
+import { illustrationFor, menuCover } from '../utils/images';
 import { useMenus } from '../hooks/useMenus';
 import { formatPrice } from '../utils/format';
 import { SERVICE_TYPES, serviceLabel, menuPricePerPerson } from '../shared/pricing';
 import { categoryLabel } from '../constants/categories';
 import MenuItemsList from './MenuItemsList';
 
-const EMPTY = { name: '', serviceType: 'Breakfast', description: '', minPeople: '10', active: true, items: [] };
+const EMPTY = { name: '', serviceType: 'Breakfast', description: '', imageUrl: null, minPeople: '10', active: true, items: [] };
 const field =
   'w-full p-3 border border-secondary rounded-lg bg-background text-foreground focus:ring-2 focus:ring-primary';
 
@@ -20,6 +22,21 @@ export default function MenusAdmin({ products }) {
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(null);
   const [addProductId, setAddProductId] = useState('');
+  const [uploading, setUploading] = useState(false);
+
+  const uploadImage = async (file) => {
+    if (!file) return;
+    setUploading(true);
+    try {
+      const url = await uploadProductImage(file);
+      setForm((f) => ({ ...f, imageUrl: url }));
+      toast.success('Foto lista: guarda el menú para aplicarla');
+    } catch (err) {
+      toast.error('No se pudo subir la foto: ' + err.message);
+    } finally {
+      setUploading(false);
+    }
+  };
 
   const byId = new Map(products.map((p) => [p.id, p]));
   const formItems = form.items.map((i) => ({ ...i, product: byId.get(i.productId) || null })).filter((i) => i.product);
@@ -37,6 +54,7 @@ export default function MenusAdmin({ products }) {
       name: menu.name,
       serviceType: menu.serviceType,
       description: menu.description || '',
+      imageUrl: menu.imageUrl || null,
       minPeople: String(menu.minPeople || 1),
       active: menu.active,
       items: menu.items.map((i) => ({ productId: i.productId, portions: String(i.portions) })),
@@ -67,6 +85,7 @@ export default function MenusAdmin({ products }) {
       name: form.name.trim(),
       serviceType: form.serviceType,
       description: form.description.trim(),
+      imageUrl: form.imageUrl || null,
       minPeople,
       active: form.active,
       items,
@@ -130,6 +149,35 @@ export default function MenusAdmin({ products }) {
               ))}
             </select>
           </label>
+          <div className="md:col-span-3 flex flex-wrap items-center gap-4">
+            <ProductImage
+              src={form.imageUrl}
+              fallback={illustrationFor(form.serviceType)}
+              alt="Foto del menú"
+              className="w-40 h-28 object-cover rounded-lg"
+            />
+            <div className="text-sm text-muted space-y-2">
+              <p>Foto del menú (JPG, PNG o WEBP, hasta 5 MB). Sin foto se muestra una ilustración del servicio.</p>
+              <div className="flex gap-3 items-center">
+                <label className="px-3 py-2 rounded-lg bg-secondary hover:bg-primary cursor-pointer text-foreground">
+                  {uploading ? 'Subiendo…' : form.imageUrl ? 'Cambiar foto' : 'Subir foto'}
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    className="sr-only"
+                    aria-label="Foto del menú"
+                    disabled={uploading}
+                    onChange={(e) => uploadImage(e.target.files?.[0])}
+                  />
+                </label>
+                {form.imageUrl && (
+                  <button type="button" onClick={() => setForm({ ...form, imageUrl: null })} className="text-red-600 hover:underline">
+                    Quitar foto
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
           <label className="md:col-span-2 text-sm text-muted">
             Descripción
             <textarea className={field} rows={2} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
@@ -222,6 +270,12 @@ export default function MenusAdmin({ products }) {
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {menus.map((m) => (
             <article key={m.id} className={`rounded-lg shadow-md p-5 bg-background ${m.active ? '' : 'opacity-60'}`} aria-label={`Menú ${m.name}`}>
+              <ProductImage
+                src={menuCover(m)}
+                fallback={illustrationFor(m.serviceType)}
+                alt={m.name}
+                className="w-full h-32 object-cover rounded-lg mb-3"
+              />
               <p className="text-xs uppercase tracking-wide text-muted">
                 {serviceLabel(m.serviceType)} {!m.active && '· oculto'}
               </p>

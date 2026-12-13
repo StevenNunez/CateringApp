@@ -87,7 +87,7 @@ test('flujo completo de la app con supabase-js', async (t) => {
   await t.test('visitante: catálogo y menús con campos de la app (camelCase)', async () => {
     actAs(null);
     const products = await api.listProducts();
-    assert.equal(products.length, 14);
+    assert.equal(products.length, 15); // 14 + garzón
     product = products.find((p) => p.name === 'Ensalada César Clásica');
     agua = products.find((p) => p.name === 'cocacola');
     assert.equal(product.isVegetarian, true);
@@ -115,6 +115,25 @@ test('flujo completo de la app con supabase-js', async (t) => {
     await assert.rejects(api.createProduct({ name: 'x', price: 1, stock: 1, category: 'Lunch' }), /No tienes permiso/);
     await assert.rejects(api.updateProduct(product.id, { price: 1 }), /no tienes permiso/i);
     await assert.rejects(api.createMenu({ name: 'x', serviceType: 'Lunch', items: [] }), /No tienes permiso/);
+  });
+
+  await t.test('cliente: arma su propio menú con garzones; el admin no puede pedir', async () => {
+    const products = await api.listProducts();
+    const chaufa = products.find((p) => p.name === 'Arroz Chaufa');
+    const garzon = products.find((p) => p.category === 'Service');
+    const input = {
+      serviceType: 'Lunch', items: [{ productId: chaufa.id, portions: 0.5 }], peopleCount: 20,
+      eventDate: futureDate(12), deliveryTime: '10:00', address: 'Av. Siempre Viva 742',
+      extras: [{ productId: garzon.id, quantity: 2 }],
+    };
+    actAs(jefa);
+    await assert.rejects(api.placeCustomOrder(input), /administradores no hacen pedidos/);
+    actAs(cliente);
+    const r = await api.placeCustomOrder(input);
+    assert.equal(r.total, (chaufa.price / 2) * 20 + garzon.price * 2);
+    const o = (await api.listOrders()).find((x) => x.id === r.id);
+    assert.equal(o.menuName, 'Menú a tu medida');
+    assert.equal(o.items[0].portions, 0.5);
   });
 
   await t.test('cliente: horarios y errores del pedido llegan legibles', async () => {

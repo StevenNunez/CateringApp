@@ -12,6 +12,12 @@ const SERVICE_LABELS = {
 };
 export const serviceLabel = (type) => SERVICE_LABELS[type] || type || 'Servicio';
 
+/** Mínimo de personas de un menú armado por el cliente (custom_menu_min_people() en la base). */
+export const CUSTOM_MIN_PEOPLE = 10;
+
+/** Garzones sugeridos: 1 cada 15 personas. */
+export const suggestedWaiters = (people) => (people > 0 ? Math.max(1, Math.ceil(people / 15)) : 0);
+
 /** Porcentaje que se paga al hacer el pedido; el resto, el día de la entrega. */
 export const DEPOSIT_PERCENT = 50;
 

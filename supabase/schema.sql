@@ -225,20 +225,20 @@ returns integer language sql stable security definer set search_path = public as
   where mi.menu_id = p_menu_id;
 $$;
 
--- Crea un pedido por menú en UNA transacción: precios y total desde la base,
--- descuenta el stock de los extras y ocupa el cupo del horario.
---   p_extras: [{ "productId": uuid, "quantity": int }]  (opcional)
---   p_payment_plan: 'deposit' (50 % ahora y 50 % al entregar) o 'full' (todo ahora)
-create or replace function public.place_menu_order(
-  p_menu_id uuid, p_people_count int, p_event_date date, p_delivery_time text,
-  p_address text, p_extras jsonb default '[]'::jsonb, p_payment_plan text default 'deposit'
+-- Precio y mínimo de personas de un "menú a tu medida" (lo arma el cliente).
+create or replace function public.custom_menu_min_people() returns int language sql immutable as $$ select 10 $$;
+
+-- Crea el pedido en UNA transacción (lo usan place_menu_order y place_custom_order;
+-- nadie lo llama directo): valida, ocupa el cupo del horario, cobra y descuenta
+-- los extras y guarda el pedido con su total.
+--   p_extras: [{ "productId": uuid, "quantity": int }]
+--   Los extras de la categoría 'Service' (garzones) no usan stock.
+create or replace function public.create_order_internal(
+  p_uid uuid, p_menu_id uuid, p_menu_name text, p_service_type text, p_lines jsonb, p_per_person int,
+  p_people_count int, p_event_date date, p_delivery_time text, p_address text, p_extras jsonb, p_payment_plan text
 ) returns jsonb language plpgsql security definer set search_path = public as $$
 declare
-  uid uuid := auth.uid();
   profile public.profiles%rowtype;
-  menu public.menus%rowtype;
-  per_person int;
-  menu_lines jsonb;
   extra record;
   extra_lines jsonb := '[]'::jsonb;
   extras_total int := 0;
@@ -247,16 +247,8 @@ declare
   new_order public.orders%rowtype;
   addr text := trim(coalesce(p_address, ''));
 begin
-  if uid is null then
-    raise exception 'Inicia sesión para hacer un pedido' using errcode = '28000';
-  end if;
-  select * into menu from public.menus where id = p_menu_id and active;
-  if not found then raise exception 'Ese menú ya no está disponible'; end if;
   if p_people_count is null or p_people_count < 1 or p_people_count > 10000 then
     raise exception 'Número de personas inválido';
-  end if;
-  if p_people_count < menu.min_people then
-    raise exception 'Este menú es para % personas o más', menu.min_people;
   end if;
   if p_event_date is null then raise exception 'Fecha inválida'; end if;
   if not (p_delivery_time = any (public.delivery_slots())) then raise exception 'Horario inválido'; end if;
@@ -269,15 +261,6 @@ begin
   if not (p_delivery_time = any (public.available_times(p_event_date))) then
     raise exception 'Ese horario ya no está disponible, elige otro';
   end if;
-
-  select coalesce(jsonb_agg(jsonb_build_object(
-           'productId', p.id, 'name', p.name, 'price', p.price,
-           'portions', mi.portions, 'imageUrl', p.image_url) order by p.name), '[]'::jsonb)
-    into menu_lines
-  from public.menu_items mi join public.products p on p.id = mi.product_id
-  where mi.menu_id = menu.id;
-  if jsonb_array_length(menu_lines) = 0 then raise exception 'Ese menú no tiene productos'; end if;
-  per_person := public.menu_price_per_person(menu.id);
 
   -- Cupo del horario (el bloqueo de la fila evita que dos pedidos tomen el último cupo).
   insert into public.slot_bookings as s (event_date, delivery_time, count)
@@ -294,38 +277,134 @@ begin
       from jsonb_array_elements(p_extras) e
       group by 1
     )
-    select r.quantity, p.id, p.name, p.price, p.stock, p.image_url
+    select r.quantity, p.id, p.name, p.price, p.stock, p.image_url, p.category
     from req r join public.products p on p.id = r.product_id
     order by p.id
     for update of p
   loop
-    if extra.quantity is null or extra.quantity < 1 or extra.quantity > 1000 then
+    if extra.quantity is null or extra.quantity < 1 or extra.quantity > 1000
+       or (extra.category = 'Service' and extra.quantity > 100) then
       raise exception 'Cantidad inválida para "%"', extra.name;
     end if;
-    if extra.stock < extra.quantity then
-      raise exception 'No hay stock suficiente de "%"', extra.name;
+    if extra.category <> 'Service' then
+      if extra.stock < extra.quantity then
+        raise exception 'No hay stock suficiente de "%"', extra.name;
+      end if;
+      update public.products set stock = stock - extra.quantity where id = extra.id;
     end if;
-    update public.products set stock = stock - extra.quantity where id = extra.id;
     extra_lines := extra_lines || jsonb_build_object(
       'productId', extra.id, 'name', extra.name, 'price', extra.price,
-      'quantity', extra.quantity, 'imageUrl', extra.image_url);
+      'quantity', extra.quantity, 'imageUrl', extra.image_url, 'category', extra.category);
     extras_total := extras_total + extra.price * extra.quantity;
   end loop;
   if jsonb_array_length(extra_lines) <> extras_requested then raise exception 'Un extra ya no existe'; end if;
 
-  order_total := per_person * p_people_count + extras_total;
+  order_total := p_per_person * p_people_count + extras_total;
 
-  select * into profile from public.profiles where id = uid;
+  select * into profile from public.profiles where id = p_uid;
   insert into public.orders (user_id, user_email, user_name, event_date, delivery_time, address, people_count,
                              items, total, menu_id, menu_name, service_type, price_per_person, extras, payment_plan)
-  values (uid, profile.email, profile.name, p_event_date, p_delivery_time, addr, p_people_count,
-          menu_lines, order_total, menu.id, menu.name, menu.service_type, per_person, extra_lines, p_payment_plan)
+  values (p_uid, profile.email, profile.name, p_event_date, p_delivery_time, addr, p_people_count,
+          p_lines, order_total, p_menu_id, p_menu_name, p_service_type, p_per_person, extra_lines, p_payment_plan)
   returning * into new_order;
 
   return jsonb_build_object('id', new_order.id, 'total', new_order.total, 'status', new_order.status,
     'eventDate', new_order.event_date, 'deliveryTime', new_order.delivery_time,
     'paymentPlan', new_order.payment_plan,
     'dueNow', case when new_order.payment_plan = 'full' then new_order.total else ceil(new_order.total / 2.0)::int end);
+end $$;
+
+-- Quién puede pedir: un cliente con sesión. Los administradores no hacen pedidos.
+create or replace function public.require_customer()
+returns uuid language plpgsql stable security definer set search_path = public as $$
+begin
+  if auth.uid() is null then
+    raise exception 'Inicia sesión para hacer un pedido' using errcode = '28000';
+  end if;
+  if public.is_admin() then
+    raise exception 'Los administradores no hacen pedidos. Usa una cuenta de cliente.';
+  end if;
+  return auth.uid();
+end $$;
+
+-- Pedido de un menú de la carta.
+--   p_payment_plan: 'deposit' (50 % ahora y 50 % al entregar) o 'full' (todo ahora)
+create or replace function public.place_menu_order(
+  p_menu_id uuid, p_people_count int, p_event_date date, p_delivery_time text,
+  p_address text, p_extras jsonb default '[]'::jsonb, p_payment_plan text default 'deposit'
+) returns jsonb language plpgsql security definer set search_path = public as $$
+declare
+  uid uuid := public.require_customer();
+  menu public.menus%rowtype;
+  menu_lines jsonb;
+begin
+  select * into menu from public.menus where id = p_menu_id and active;
+  if not found then raise exception 'Ese menú ya no está disponible'; end if;
+  if p_people_count is null or p_people_count < 1 or p_people_count > 10000 then
+    raise exception 'Número de personas inválido';
+  end if;
+  if p_people_count < menu.min_people then
+    raise exception 'Este menú es para % personas o más', menu.min_people;
+  end if;
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'productId', p.id, 'name', p.name, 'price', p.price,
+           'portions', mi.portions, 'imageUrl', p.image_url) order by p.name), '[]'::jsonb)
+    into menu_lines
+  from public.menu_items mi join public.products p on p.id = mi.product_id
+  where mi.menu_id = menu.id;
+  if jsonb_array_length(menu_lines) = 0 then raise exception 'Ese menú no tiene productos'; end if;
+  return public.create_order_internal(uid, menu.id, menu.name, menu.service_type, menu_lines,
+    public.menu_price_per_person(menu.id), p_people_count, p_event_date, p_delivery_time, p_address,
+    p_extras, p_payment_plan);
+end $$;
+
+-- Pedido de un menú armado por el cliente: elige los platos y las porciones por persona.
+--   p_items: [{ "productId": uuid, "portions": 0.5 | 1 | 1.5 ... }]
+create or replace function public.place_custom_order(
+  p_service_type text, p_items jsonb, p_people_count int, p_event_date date, p_delivery_time text,
+  p_address text, p_extras jsonb default '[]'::jsonb, p_payment_plan text default 'deposit'
+) returns jsonb language plpgsql security definer set search_path = public as $$
+declare
+  uid uuid := public.require_customer();
+  lines jsonb;
+  requested int;
+  per_person int;
+begin
+  if p_service_type is null or p_service_type not in ('Breakfast', 'Lunch', 'Dinner', 'CoffeeBreak', 'Cocktail') then
+    raise exception 'Tipo de servicio inválido';
+  end if;
+  if p_items is null or jsonb_typeof(p_items) <> 'array' or jsonb_array_length(p_items) = 0 then
+    raise exception 'Elige al menos un plato para tu menú';
+  end if;
+  if jsonb_array_length(p_items) > 15 then raise exception 'Tu menú puede tener hasta 15 platos'; end if;
+  if p_people_count is null or p_people_count < 1 or p_people_count > 10000 then
+    raise exception 'Número de personas inválido';
+  end if;
+  if p_people_count < public.custom_menu_min_people() then
+    raise exception 'Los menús a tu medida son para % personas o más', public.custom_menu_min_people();
+  end if;
+
+  select count(distinct e ->> 'productId') into requested from jsonb_array_elements(p_items) e;
+  if requested <> jsonb_array_length(p_items) then raise exception 'Hay platos repetidos en tu menú'; end if;
+  if exists (
+    select 1 from jsonb_array_elements(p_items) e
+    where (e ->> 'portions') is null or (e ->> 'portions')::numeric <= 0 or (e ->> 'portions')::numeric > 10
+       or (e ->> 'portions')::numeric * 2 <> trunc((e ->> 'portions')::numeric * 2)
+  ) then
+    raise exception 'Las porciones van de ½ en ½, hasta 10 por persona';
+  end if;
+
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'productId', p.id, 'name', p.name, 'price', p.price,
+           'portions', (e ->> 'portions')::numeric, 'imageUrl', p.image_url) order by p.name), '[]'::jsonb),
+         round(coalesce(sum(p.price * (e ->> 'portions')::numeric), 0))::int
+    into lines, per_person
+  from jsonb_array_elements(p_items) e
+  join public.products p on p.id = (e ->> 'productId')::uuid and p.category <> 'Service';
+  if jsonb_array_length(lines) <> requested then raise exception 'Un plato de tu menú ya no está disponible'; end if;
+
+  return public.create_order_internal(uid, null, 'Menú a tu medida', p_service_type, lines, per_person,
+    p_people_count, p_event_date, p_delivery_time, p_address, p_extras, p_payment_plan);
 end $$;
 
 -- =====================================================================
@@ -352,6 +431,11 @@ grant update (status, amount_paid) on public.orders to authenticated;
 
 revoke all on function public.place_menu_order(uuid, int, date, text, text, jsonb, text) from public, anon;
 grant execute on function public.place_menu_order(uuid, int, date, text, text, jsonb, text) to authenticated;
+revoke all on function public.place_custom_order(text, jsonb, int, date, text, text, jsonb, text) from public, anon;
+grant execute on function public.place_custom_order(text, jsonb, int, date, text, text, jsonb, text) to authenticated;
+revoke all on function public.create_order_internal(uuid, uuid, text, text, jsonb, int, int, date, text, text, jsonb, text)
+  from public, anon, authenticated;
+revoke all on function public.require_customer() from public, anon;
 grant execute on function public.menu_price_per_person(uuid) to anon, authenticated;
 revoke all on function public.available_times(date) from public, anon;
 grant execute on function public.available_times(date) to authenticated;
@@ -551,5 +635,6 @@ do $$ begin
   if exists (select from pg_roles where rolname = 'service_role') then
     grant execute on function public.prepare_online_payment(uuid, uuid, text) to service_role;
     grant execute on function public.record_online_payment(uuid, text, text, int) to service_role;
+    grant select on public.payment_settings to service_role;
   end if;
 end $$;

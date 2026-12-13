@@ -85,3 +85,7 @@ Los correos de la cuenta los envía Supabase Auth con el SMTP configurado en el 
 ## Pagos
 
 Mercado Pago (Checkout Pro, Edge Function `payments`) y transferencia bancaria con los datos que el admin carga en **Panel → Pagos**. La configuración está en `docs/SUPABASE.md`, paso 6.
+
+## Pedidos
+
+El cliente elige un menú de la casa o **arma su propio menú** (`/arma-tu-menu`: platos y porciones por persona, desde 10 personas). En el pedido indica personas, fecha, hora y dirección, y puede sumar extras (bebidas, jugos, agua) y **garzones** (productos de la categoría “Servicios”, sin stock; se sugiere 1 cada 15 personas). Los administradores no hacen pedidos. Sin foto, menús y productos muestran una ilustración de su servicio o categoría (`public/img/ilustraciones`).

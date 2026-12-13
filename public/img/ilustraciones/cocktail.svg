@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" role="img" aria-label="Cóctel">
+  <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fbd5d5"/><stop offset="1" stop-color="#e9a3b8"/></linearGradient></defs>
+  <rect width="400" height="300" fill="url(#bg)"/>
+  <g fill="#fff" opacity=".6"><circle cx="60" cy="50" r="4"/><circle cx="340" cy="40" r="3"/><circle cx="300" cy="90" r="2"/><circle cx="90" cy="110" r="3"/></g>
+  <path d="M95 70h110l-55 70z" fill="#fff" opacity=".85"/>
+  <path d="M110 85h80l-40 50z" fill="#f2668b"/>
+  <path d="M150 140v70M120 212h60" stroke="#fff" stroke-width="6" stroke-linecap="round"/>
+  <circle cx="185" cy="78" r="16" fill="#f7d046"/><circle cx="185" cy="78" r="10" fill="#fbe58b"/>
+  <path d="M160 60l40 40" stroke="#7a4b2a" stroke-width="3"/>
+  <ellipse cx="285" cy="215" rx="85" ry="18" fill="#fffaf2"/>
+  <g>
+    <rect x="235" y="180" width="30" height="20" rx="4" fill="#e9c07a"/><circle cx="250" cy="176" r="8" fill="#d84b4b"/>
+    <rect x="272" y="182" width="30" height="20" rx="4" fill="#e9c07a"/><circle cx="287" cy="177" r="8" fill="#6ba84f"/>
+    <rect x="309" y="180" width="30" height="20" rx="4" fill="#e9c07a"/><circle cx="324" cy="176" r="8" fill="#f2a541"/>
+  </g>
+  <path d="M250 168v-22M287 169v-22M324 168v-22" stroke="#7a4b2a" stroke-width="3" stroke-linecap="round"/>
+</svg>

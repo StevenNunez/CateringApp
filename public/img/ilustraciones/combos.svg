@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" role="img" aria-label="Combos">
+  <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff0c9"/><stop offset="1" stop-color="#f3c96b"/></linearGradient></defs>
+  <rect width="400" height="300" fill="url(#bg)"/>
+  <ellipse cx="160" cy="230" rx="110" ry="22" fill="#fffaf2"/>
+  <path d="M70 160c0-50 180-50 180 0z" fill="#e3a04f"/>
+  <g fill="#fff6e0"><ellipse cx="120" cy="130" rx="5" ry="3"/><ellipse cx="160" cy="122" rx="5" ry="3"/><ellipse cx="200" cy="132" rx="5" ry="3"/></g>
+  <path d="M66 165h188" stroke="#5fa84a" stroke-width="12" stroke-linecap="round"/>
+  <path d="M70 180h180" stroke="#d94b3c" stroke-width="10" stroke-linecap="round"/>
+  <path d="M72 196h176" stroke="#7a3d22" stroke-width="16" stroke-linecap="round"/>
+  <path d="M74 214h172c0 10-10 14-20 14H94c-10 0-20-4-20-14z" fill="#e3a04f"/>
+  <path d="M290 110h56l-8 125h-40z" fill="#d94b3c"/>
+  <path d="M290 110h56" stroke="#fff" stroke-width="6"/>
+  <path d="M325 110l12-45" stroke="#fff" stroke-width="7" stroke-linecap="round"/>
+  <path d="M296 160h44" stroke="#fff" stroke-width="8" opacity=".9"/>
+</svg>

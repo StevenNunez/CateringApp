@@ -9,13 +9,21 @@ export const AuthProvider = ({ children }) => {
 
   const refresh = useCallback(async () => {
     const current = await auth.loadUser();
-    setUser(current);
+    // Solo cambia si algo cambió (rol, nombre...), para no recargar las pantallas.
+    setUser((prev) => (JSON.stringify(prev) === JSON.stringify(current) ? prev : current));
     return current;
   }, []);
 
   useEffect(() => {
     refresh().finally(() => setLoading(false));
-    return auth.onAuthChange(refresh);
+    const stop = auth.onAuthChange(refresh);
+    // Al volver a la pestaña se relee el perfil: si te hicieron admin, se nota sin cerrar sesión.
+    const onFocus = () => document.visibilityState === 'visible' && refresh().catch(() => {});
+    document.addEventListener('visibilitychange', onFocus);
+    return () => {
+      stop();
+      document.removeEventListener('visibilitychange', onFocus);
+    };
   }, [refresh]);
 
   const login = useCallback(

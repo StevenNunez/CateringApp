@@ -189,6 +189,62 @@ await run('Escritorio', { viewport: { width: 1366, height: 850 } }, [
   }],
 ]);
 
+await run('Arma tu menú, garzones y admin', {}, [
+  ['el cliente arma su menú con porciones y garzones y lo pide', async (p) => {
+    await p.goto(`${B}/login`);
+    await login(p, 'demo@cateringapp.test');
+    await p.waitForURL(`${B}/`);
+    await p.getByRole('link', { name: 'Arma tu menú' }).first().click();
+    await p.waitForURL(/arma-tu-menu$/);
+    await p.getByRole('button', { name: 'Almuerzo', exact: true }).click();
+    await p.getByRole('button', { name: 'Agregar una porción de Arroz Chaufa' }).click();
+    await p.getByRole('button', { name: 'Agregar media porción de Arroz Chaufa' }).click();
+    await p.getByRole('button', { name: 'Agregar una porción de Chicha Morada' }).click();
+    const aside = p.locator('aside[aria-label="Tu menú"]');
+    await aside.getByText(money(8000 * 1.5 + 3000)).waitFor(); // 15.000 por persona
+    await aside.getByRole('button', { name: 'Continuar con mi pedido' }).click();
+    const modal = p.getByRole('dialog', { name: 'Tu pedido' });
+    await modal.getByText('Menú a tu medida').first().waitFor();
+    await modal.getByRole('button', { name: 'Usar sugerencia (1)' }).click();
+    await modal.getByText(`Garzones: ${money(35000)} × 1`).waitFor();
+    await modal.getByText(money(15000 * 10 + 35000)).first().waitFor();
+    await p.fill('#eventDate', eventDate);
+    await p.locator('#deliveryTime option[value="14:00"]').waitFor({ state: 'attached' });
+    await p.selectOption('#deliveryTime', '14:00');
+    await p.fill('#address', 'Av. Apoquindo 3000, Las Condes');
+    await modal.getByRole('button', { name: 'Confirmar pedido' }).click();
+    await p.waitForURL(/\/orders$/);
+    const card = p.locator('[aria-label^="Pedido #"]').first();
+    await card.getByText('Menú a tu medida').waitFor();
+    await card.getByText('1 × Servicio de garzón').waitFor();
+    await card.getByRole('button', { name: `Pagar ${money((15000 * 10 + 35000) / 2)} con Mercado Pago` }).waitFor();
+    await card.getByRole('button', { name: 'Pagar por transferencia' }).waitFor();
+  }],
+  ['el admin ve los menús pero no puede pedir, y los datos bancarios se validan', async (p) => {
+    await p.getByRole('button', { name: 'Cerrar sesión' }).first().click();
+    await p.waitForURL(`${B}/`);
+    await p.goto(`${B}/login`);
+    await login(p, 'admin-demo@cateringapp.test');
+    await p.waitForURL(/\/admin$/);
+    await p.goto(`${B}/products`);
+    await p.getByText('Estás como administrador').waitFor();
+    if (await p.getByRole('button', { name: /Elegir el menú/ }).count()) throw new Error('el admin ve botones para pedir');
+    await p.goto(`${B}/admin`);
+    await p.getByRole('button', { name: 'Ver datos de pago' }).click();
+    const form = p.locator('form[aria-label="Datos de pago"]');
+    await form.getByLabel('Número de cuenta').fill('');
+    await form.getByRole('button', { name: 'Guardar datos de pago' }).click();
+    await form.getByText('Falta el número de cuenta.').waitFor();
+    await form.getByLabel('RUT del titular').fill('12.345.678-0');
+    await form.getByLabel('Número de cuenta').fill('00-123-45678-09');
+    await form.getByRole('button', { name: 'Guardar datos de pago' }).click();
+    await form.getByText('RUT inválido. Ejemplo: 76.123.456-7').waitFor();
+    await form.getByLabel('RUT del titular').fill('12.345.678-5');
+    await form.getByRole('button', { name: 'Guardar datos de pago' }).click();
+    await p.getByText('Datos de pago guardados').first().waitFor();
+  }],
+]);
+
 await run('Celular', { ...devices['iPhone 13'] }, [
   ['los menús se ven sin desbordes horizontales', async (p) => {
     await p.goto(`${B}/products`);
