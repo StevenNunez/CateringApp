@@ -5,7 +5,8 @@
 // vuelve a leer el pedido o el usuario en la base y registra cada envío en
 // notification_log para no mandar el mismo correo dos veces.
 //
-// Secreto necesario (Supabase → Edge Functions → Secrets): SMTP_PASS.
+// Contraseña SMTP: secreto SMTP_PASS de la función o, si no existe, el secreto
+// "smtp_pass" de Supabase Vault (lo lee get_smtp_pass(), solo para service_role).
 // El resto de los datos (servidor, usuario, remitente, admins) está en app_settings.
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 import nodemailer from 'npm:nodemailer@6.9.16';
@@ -75,6 +76,16 @@ ${rows}<tr><td style="padding:10px 0;font-weight:700">Total</td><td align="right
 async function buildMails(kind: string, ref: string, s: Settings): Promise<Mail[]> {
   const site = (s.site_url || '').replace(/\/$/, '');
   const admins = (s.admin_emails || '').split(',').map((x) => x.trim()).filter(Boolean);
+
+  if (kind === 'test') {
+    return admins.map((to) => ({
+      to,
+      subject: 'Prueba de correo de Catering Apps',
+      title: 'Los correos funcionan',
+      body: '<p style="line-height:1.6">Este es un correo de prueba. Si lo ves, la app ya puede enviar bienvenidas y avisos de pedidos.</p>',
+      cta: site ? { label: 'Abrir la app', href: site } : undefined,
+    }));
+  }
 
   if (kind === 'welcome') {
     const { data, error } = await db.auth.admin.getUserById(ref);
@@ -147,8 +158,9 @@ Deno.serve(async (req) => {
   if (!log) return Response.json({ skipped: 'ya enviado' });
 
   try {
-    const pass = Deno.env.get('SMTP_PASS');
-    if (!pass) throw new Error('falta el secreto SMTP_PASS');
+    let pass = Deno.env.get('SMTP_PASS');
+    if (!pass) pass = (await db.rpc('get_smtp_pass')).data ?? undefined;
+    if (!pass) throw new Error('falta la contraseña SMTP (secreto SMTP_PASS o smtp_pass en Vault)');
     if (!s.smtp_user) throw new Error('falta smtp_user en app_settings');
     const port = Number(s.smtp_port || 465);
     const transport = nodemailer.createTransport({

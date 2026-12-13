@@ -93,3 +93,19 @@ create trigger on_auth_user_welcome
 grant select on public.app_settings, public.orders to service_role;
 grant select, insert, update on public.notification_log to service_role;
 grant usage on sequence public.notification_log_id_seq to service_role;
+
+-- Contraseña SMTP guardada cifrada en Supabase Vault (alternativa al secreto
+-- SMTP_PASS de la función). Se carga una vez en el SQL Editor, nunca en el repo:
+--   select vault.create_secret('<contraseña>', 'smtp_pass');
+do $$ begin
+  if exists (select from pg_namespace where nspname = 'vault') then
+    execute $f$
+      create or replace function public.get_smtp_pass()
+      returns text language sql stable security definer set search_path = '' as $b$
+        select decrypted_secret from vault.decrypted_secrets where name = 'smtp_pass' limit 1;
+      $b$;
+      revoke all on function public.get_smtp_pass() from public, anon, authenticated;
+      grant execute on function public.get_smtp_pass() to service_role;
+    $f$;
+  end if;
+end $$;

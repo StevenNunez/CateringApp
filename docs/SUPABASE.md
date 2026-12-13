@@ -96,7 +96,10 @@ Hay dos tipos de correo y los dos salen por el mismo servidor SMTP (por ejemplo 
    ```
 
    Los avisos de pedido nuevo van a los correos de `admin_emails`.
-4. **Edge Functions → Secrets → Add new secret**: nombre `SMTP_PASS`, valor: la contraseña del correo remitente. La contraseña va solo aquí: nunca en el código ni en el chat.
+4. Guarda la contraseña del correo remitente en uno de estos dos lugares (nunca en el código):
+   - **Edge Functions → Secrets → Add new secret**: nombre `SMTP_PASS`.
+   - O cifrada en Supabase Vault, desde el SQL Editor: `select vault.create_secret('<contraseña>', 'smtp_pass');`. Para cambiarla, usa `vault.update_secret`.
+5. Prueba: `select public.notify_event('test', now()::text);` envía un correo de prueba a los admins.
 
 Para revisar los envíos: `select * from public.notification_log order by id desc;`. La columna `error` dice por qué falló un correo. Cada aviso se envía una sola vez: si falló y quieres reintentarlo, borra su fila.
 
