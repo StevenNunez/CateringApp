@@ -63,6 +63,11 @@ async function siteUrl() {
 async function processPayment(paymentId: string, onlyUserId?: string) {
   const p = await mp(`/v1/payments/${encodeURIComponent(paymentId)}`);
   const orderId = String(p.external_reference || '');
+  // Pagos de la cuenta que no son de un pedido de la app: se ignoran.
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(orderId)) {
+    if (onlyUserId) throw new UserError('Pago no encontrado');
+    return { status: p.status, recorded: false, ignored: true };
+  }
   if (onlyUserId) {
     const { data: order } = await db.from('orders').select('user_id').eq('id', orderId).maybeSingle();
     if (!order || order.user_id !== onlyUserId) throw new UserError('Pago no encontrado');
@@ -75,7 +80,10 @@ async function processPayment(paymentId: string, onlyUserId?: string) {
     p_external_id: String(p.id),
     p_amount: Math.round(Number(p.transaction_amount)),
   });
-  if (error) throw new Error(error.message);
+  if (error) {
+    if (/Pedido no encontrado/.test(error.message)) return { status: p.status, recorded: false, ignored: true };
+    throw new Error(error.message);
+  }
   return { status: p.status, ...data };
 }
 
