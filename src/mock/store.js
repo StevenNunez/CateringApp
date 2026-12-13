@@ -1,8 +1,8 @@
 /**
  * Estado del modo simulado (`npm run dev:mock`): vive en localStorage para que
- * sobreviva a recargas. Solo para probar la interfaz sin AWS.
+ * sobreviva a recargas. Solo para probar la interfaz sin Supabase.
  */
-import catalog from '../../amplify/seed/products.json';
+import catalog from './products.json';
 
 const KEY = 'cateringapp-mock-v1';
 

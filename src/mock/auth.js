@@ -19,10 +19,10 @@ export function onAuthChange(cb) {
 
 export async function login(email, password) {
   await delay();
-  if (!email) throw mockError('EmptySignInUsername');
+  if (!email) throw mockError('validation_failed');
   const u = find(email);
-  if (!u || u.password !== password) throw mockError('NotAuthorizedException', 'Incorrect username or password.');
-  if (!u.confirmed) throw mockError('UserNotConfirmedException');
+  if (!u || u.password !== password) throw mockError('invalid_credentials', 'Invalid login credentials');
+  if (!u.confirmed) throw mockError('email_not_confirmed');
   db().session = u.uid;
   save();
   notify();
@@ -30,9 +30,9 @@ export async function login(email, password) {
 
 export async function register(email, password, name) {
   await delay();
-  if (find(email)) throw mockError('UsernameExistsException');
-  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())) throw mockError('InvalidParameterException', 'Invalid email address format.');
-  if (!PASSWORD_RE.test(password)) throw mockError('InvalidPasswordException');
+  if (find(email)) throw mockError('user_already_exists');
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())) throw mockError('email_address_invalid');
+  if (!PASSWORD_RE.test(password)) throw mockError('weak_password');
   db().users.push({
     uid: `u-${crypto.randomUUID().slice(0, 8)}`,
     email: email.trim().toLowerCase(),
@@ -49,8 +49,8 @@ export async function register(email, password, name) {
 export async function confirmRegistration(email, code, password) {
   await delay();
   const u = find(email);
-  if (!u) throw mockError('UserNotFoundException');
-  if (code.trim() !== '123456') throw mockError('CodeMismatchException');
+  if (!u) throw mockError('otp_expired');
+  if (code.trim() !== '123456') throw mockError('otp_expired');
   u.confirmed = true;
   if (!password || password === u.password) db().session = u.uid;
   save();

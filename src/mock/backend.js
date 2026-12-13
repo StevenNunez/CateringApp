@@ -3,8 +3,8 @@
  * negocio que la Lambda placeOrder), para `npm run dev:mock`.
  */
 import { db, save, delay, currentUser } from './store';
-import { DELIVERY_SLOTS, MAX_ORDERS_PER_SLOT, MIN_LEAD_MINUTES } from '../../amplify/functions/shared/config';
-import { nowInBusinessTz, slotToMinutes, isValidDateString } from '../../amplify/functions/shared/time';
+import { DELIVERY_SLOTS, MAX_ORDERS_PER_SLOT, MIN_LEAD_MINUTES } from '../shared/rules';
+import { nowInBusinessTz, slotToMinutes, isValidDateString } from '../shared/rules';
 
 export class ApiError extends Error {
   constructor(message, code) {

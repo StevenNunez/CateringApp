@@ -1,5 +1,3 @@
-// Debe ir primero: configura Amplify antes de que cualquier módulo use la API.
-import './amplifyConfig';
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App.jsx';

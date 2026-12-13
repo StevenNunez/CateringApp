@@ -3,9 +3,8 @@ import react from '@vitejs/plugin-react';
 import path from 'node:path';
 
 /**
- * `npm run dev:mock`: la app funciona SIN AWS. Reemplaza la capa de datos, la
- * autenticación y la configuración de Amplify por versiones simuladas en
- * src/mock/ (datos en localStorage). Cuentas: demo@cateringapp.test y
+ * `npm run dev:mock`: la app funciona SIN Supabase. Reemplaza la capa de datos y
+ * la autenticación por versiones simuladas en src/mock/ (datos en localStorage). Cuentas: demo@cateringapp.test y
  * admin-demo@cateringapp.test, contraseña Demo1234. Código de registro: 123456.
  */
 function mockBackend() {
@@ -13,7 +12,6 @@ function mockBackend() {
   const swaps = {
     [path.join(src, 'api/backend.js')]: path.join(src, 'mock/backend.js'),
     [path.join(src, 'api/auth.js')]: path.join(src, 'mock/auth.js'),
-    [path.join(src, 'amplifyConfig.js')]: path.join(src, 'mock/amplifyConfig.js'),
   };
   return {
     name: 'cateringapp-mock-backend',

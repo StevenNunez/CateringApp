@@ -28,7 +28,7 @@ function LoginForm() {
       navigate(loggedIn?.role === 'admin' && from === '/' ? '/admin' : from, { replace: true });
     } catch (err) {
       const errorMessage = authErrorMessage(err, 'Error al iniciar sesión');
-      if (err?.name === 'UserNotConfirmedException') {
+      if (err?.name === 'email_not_confirmed') {
         toast.info(errorMessage);
         navigate('/signup', { state: { email, step: 'code' } });
         return;

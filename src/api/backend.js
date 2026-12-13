@@ -1,13 +1,9 @@
 /**
- * Capa de datos de CateringApp sobre AWS Amplify (AppSync + DynamoDB + S3).
- * Los componentes usan SOLO estas funciones; así el backend se puede cambiar
- * sin tocar las pantallas.
+ * Capa de datos de CateringApp sobre Supabase (Postgres + Storage).
+ * Los componentes usan SOLO estas funciones (en `npm run dev:mock` se cambian
+ * por src/mock/backend.js). Las reglas de acceso viven en supabase/schema.sql.
  */
-import { generateClient } from 'aws-amplify/data';
-import { fetchAuthSession } from 'aws-amplify/auth';
-import { uploadData, getUrl } from 'aws-amplify/storage';
-
-const client = generateClient();
+import { supabase } from './supabaseClient.js';
 
 export class ApiError extends Error {
   constructor(message, code) {
@@ -19,145 +15,160 @@ export class ApiError extends Error {
 
 /** true si el error significa que no hay sesión válida. */
 export const isAuthError = (error) =>
-  ['NoValidAuthTokens', 'UserUnAuthenticatedException', 'NotAuthorizedException'].includes(error?.code || error?.name) ||
-  /no current user|not authenticated|Unauthorized/i.test(error?.message || '');
+  ['28000', 'PGRST301', 'PGRST302'].includes(error?.code) || /JWT|not authenticated|Inicia sesión/i.test(error?.message || '');
 
-/** Convierte la respuesta { data, errors } de Amplify en data o un ApiError. */
-function unwrap({ data, errors }) {
-  if (errors && errors.length > 0) {
-    const e = errors[0];
-    const code = e.errorType || '';
-    let message = e.message || 'Error en el servidor';
-    if (code.includes('Unauthorized')) message = 'No tienes permiso para realizar esta acción';
-    throw new ApiError(message, code);
+/** { data, error } de Supabase → data o un ApiError con mensaje en español. */
+function unwrap({ data, error }) {
+  if (error) {
+    let message = error.message || 'Error en el servidor';
+    if (error.code === '42501' || /row-level security|permission denied/i.test(message)) {
+      message = 'No tienes permiso para realizar esta acción';
+    } else if (error.code === 'PGRST116') {
+      message = 'No se encontró el registro o no tienes permiso para cambiarlo';
+    } else if (/Failed to fetch|NetworkError/i.test(message)) {
+      message = 'Sin conexión. Revisa tu internet.';
+    }
+    throw new ApiError(message, error.code);
   }
   return data;
 }
 
-async function listAll(model, options = {}) {
-  const items = [];
-  let nextToken = null;
-  do {
-    const page = await model.list({ ...options, limit: 1000, nextToken });
-    items.push(...unwrap(page));
-    nextToken = page.nextToken;
-  } while (nextToken);
-  return items;
-}
-
-/** Con sesión se usa Cognito; sin sesión, el acceso de invitado (Identity Pool). */
-async function readAuthMode() {
-  try {
-    const session = await fetchAuthSession();
-    return session.tokens ? 'userPool' : 'identityPool';
-  } catch {
-    return 'identityPool';
-  }
-}
+// ---------- conversión filas (snake_case) ↔ app (camelCase) ----------
+const toProduct = (r) =>
+  r && {
+    id: r.id,
+    name: r.name,
+    description: r.description,
+    price: r.price,
+    stock: r.stock,
+    category: r.category,
+    isVegetarian: r.is_vegetarian,
+    isCombo: r.is_combo,
+    imageUrl: r.image_url,
+    createdAt: r.created_at,
+    updatedAt: r.updated_at,
+  };
+const fromProduct = (p) => {
+  const row = {
+    name: p.name,
+    description: p.description,
+    price: p.price,
+    stock: p.stock,
+    category: p.category,
+    is_vegetarian: p.isVegetarian,
+    is_combo: p.isCombo,
+    image_url: p.imageUrl,
+  };
+  Object.keys(row).forEach((k) => row[k] === undefined && delete row[k]);
+  return row;
+};
+const toOrder = (r) => ({
+  id: r.id,
+  userId: r.user_id,
+  userEmail: r.user_email,
+  userName: r.user_name,
+  eventDate: r.event_date,
+  deliveryTime: r.delivery_time,
+  address: r.address,
+  peopleCount: r.people_count,
+  items: r.items || [],
+  total: r.total,
+  status: r.status,
+  createdAt: r.created_at,
+  updatedAt: r.updated_at,
+});
 
 // ---------- productos ----------
-
 export async function listProducts() {
-  const products = await listAll(client.models.Product, { authMode: await readAuthMode() });
-  return products.sort((a, b) => (a.name || '').localeCompare(b.name || '', 'es'));
+  return unwrap(await supabase.from('products').select('*').order('name')).map(toProduct);
 }
 
 export async function createProduct(input) {
-  return unwrap(await client.models.Product.create(input));
+  return toProduct(unwrap(await supabase.from('products').insert(fromProduct(input)).select().single()));
 }
 
 export async function updateProduct(id, input) {
-  return unwrap(await client.models.Product.update({ id, ...input }));
+  return toProduct(unwrap(await supabase.from('products').update(fromProduct(input)).eq('id', id).select().single()));
 }
 
 export async function deleteProduct(id) {
-  return unwrap(await client.models.Product.delete({ id }));
+  unwrap(await supabase.from('products').delete().eq('id', id));
 }
 
 // ---------- carrito ----------
-
 /** [{ id, productId, quantity, product }] — product es null si ya no existe. */
 export async function getCart() {
-  const [lines, products] = await Promise.all([listAll(client.models.CartItem), listProducts()]);
-  const byId = new Map(products.map((p) => [p.id, p]));
-  return lines.map((l) => ({ id: l.id, productId: l.productId, quantity: l.quantity, product: byId.get(l.productId) || null }));
+  const rows = unwrap(
+    await supabase.from('cart_items').select('id, product_id, quantity, products(*)').order('created_at')
+  );
+  return rows.map((r) => ({ id: r.id, productId: r.product_id, quantity: r.quantity, product: toProduct(r.products) || null }));
 }
 
-/** Cantidad total de unidades en el carrito (para el ícono del navbar). */
 export async function getCartCount() {
-  const lines = await listAll(client.models.CartItem);
-  return lines.reduce((sum, l) => sum + (l.quantity || 0), 0);
+  const rows = unwrap(await supabase.from('cart_items').select('quantity'));
+  return rows.reduce((sum, r) => sum + r.quantity, 0);
 }
 
 /** Suma unidades del producto (crea la línea si no existe). */
 export async function addToCart(productId, quantity = 1) {
-  const existing = await listAll(client.models.CartItem, { filter: { productId: { eq: productId } } });
-  if (existing.length > 0) {
-    const line = existing[0];
-    return unwrap(await client.models.CartItem.update({ id: line.id, quantity: line.quantity + quantity }));
+  const existing = unwrap(await supabase.from('cart_items').select('id, quantity').eq('product_id', productId).maybeSingle());
+  if (existing) {
+    unwrap(await supabase.from('cart_items').update({ quantity: existing.quantity + quantity }).eq('id', existing.id));
+  } else {
+    unwrap(await supabase.from('cart_items').insert({ product_id: productId, quantity }));
   }
-  return unwrap(await client.models.CartItem.create({ productId, quantity }));
 }
 
-/** Fija la cantidad de una línea del carrito. */
 export async function setCartQuantity(cartItemId, quantity) {
-  return unwrap(await client.models.CartItem.update({ id: cartItemId, quantity }));
+  unwrap(await supabase.from('cart_items').update({ quantity }).eq('id', cartItemId));
 }
 
 export async function removeFromCart(cartItemId) {
-  return unwrap(await client.models.CartItem.delete({ id: cartItemId }));
+  unwrap(await supabase.from('cart_items').delete().eq('id', cartItemId));
 }
 
 // ---------- horarios y pedidos ----------
-
 export async function getAvailableTimes(date) {
-  return (unwrap(await client.queries.availableTimes({ date })) || []).filter(Boolean);
+  return unwrap(await supabase.rpc('available_times', { p_date: date })) || [];
 }
 
-/** El servidor arma el pedido desde el carrito y calcula precios y total. */
+/** La base arma el pedido desde el carrito y calcula precios, total, stock y cupo. */
 export async function placeOrder({ eventDate, deliveryTime, address, peopleCount }) {
-  return unwrap(await client.mutations.placeOrder({ eventDate, deliveryTime, address, peopleCount }));
+  return unwrap(
+    await supabase.rpc('place_order', {
+      p_event_date: eventDate,
+      p_delivery_time: deliveryTime,
+      p_address: address,
+      p_people_count: peopleCount,
+    })
+  );
 }
 
-const byCreatedAtDesc = (a, b) => (b.createdAt || '').localeCompare(a.createdAt || '');
-
-/**
- * Pedidos visibles para el usuario actual: las reglas de AppSync devuelven
- * solo los propios a un cliente y todos a un admin.
- */
+/** Pedidos visibles: los propios para un cliente, todos para un admin (lo decide RLS). */
 export async function listOrders() {
-  return (await listAll(client.models.Order)).sort(byCreatedAtDesc);
+  return unwrap(await supabase.from('orders').select('*').order('created_at', { ascending: false })).map(toOrder);
 }
 
 export async function updateOrderStatus(id, status) {
-  return unwrap(await client.models.Order.update({ id, status }));
+  unwrap(await supabase.from('orders').update({ status }).eq('id', id));
 }
 
 // ---------- imágenes ----------
-
 const IMAGE_TYPES = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const BUCKET = 'product-images';
 
-/** Sube la imagen a S3 y devuelve su ruta ("products/…"). */
+/** Sube la imagen al bucket público y devuelve su URL. */
 export async function uploadProductImage(file) {
   const ext = IMAGE_TYPES[file.type];
   if (!ext) throw new ApiError('La imagen debe ser JPG, PNG o WEBP');
   if (file.size > MAX_IMAGE_BYTES) throw new ApiError('La imagen supera los 5 MB');
   const path = `products/${crypto.randomUUID()}.${ext}`;
-  await uploadData({ path, data: file, options: { contentType: file.type } }).result;
-  return path;
+  unwrap(await supabase.storage.from(BUCKET).upload(path, file, { contentType: file.type, cacheControl: '31536000' }));
+  return supabase.storage.from(BUCKET).getPublicUrl(path).data.publicUrl;
 }
 
-const urlCache = new Map();
-/** Devuelve una URL mostrable: URLs http se usan tal cual; rutas de S3 se firman. */
+/** Las imágenes se guardan como URL pública: se usan tal cual. */
 export async function resolveImageUrl(src) {
-  if (!src) return null;
-  if (/^https?:\/\//.test(src)) return src;
-  if (!src.startsWith('products/')) return null;
-  const cached = urlCache.get(src);
-  if (cached && cached.expires > Date.now()) return cached.url;
-  const { url, expiresAt } = await getUrl({ path: src, options: { expiresIn: 3600 } });
-  const expires = (expiresAt instanceof Date ? expiresAt.getTime() : Date.now() + 3_600_000) - 60_000;
-  urlCache.set(src, { url: url.toString(), expires });
-  return url.toString();
+  return src && /^(https?:|data:)/.test(src) ? src : null;
 }

@@ -34,12 +34,12 @@ function SubmitButton({ loading, loadingText, children }) {
 }
 
 /**
- * Registro en dos pasos (Cognito):
- *  1. nombre, correo y contraseña → Cognito envía un código al correo.
+ * Registro en dos pasos (Supabase Auth):
+ *  1. nombre, correo y contraseña → Supabase envía un correo con enlace (y código si la plantilla lo incluye).
  *  2. código → la cuenta queda activa y con sesión iniciada.
  */
 function RegisterForm() {
-  const { register, confirmRegistration, resendCode } = useContext(AuthContext);
+  const { register, confirmRegistration, resendCode, login } = useContext(AuthContext);
   const location = useLocation();
   const [step, setStep] = useState(location.state?.step === 'code' ? 'code' : 'form');
   const [name, setName] = useState('');
@@ -71,7 +71,9 @@ function RegisterForm() {
         setStep('code');
         toast.info('Te enviamos un código a tu correo');
       } else {
-        await confirmRegistration(email, '', password);
+        // Sin confirmación por correo, Supabase ya deja la cuenta activa.
+        await login(email, password);
+        toast.success('¡Cuenta creada! Bienvenido(a).');
         navigate('/');
       }
     } catch (err) {
@@ -127,7 +129,7 @@ function RegisterForm() {
         <p className="text-center text-muted dark:text-dark-muted mb-8">
           {step === 'form'
             ? 'Únete para disfrutar de nuestro servicio de catering'
-            : `Ingresa el código de 6 dígitos que enviamos a ${email || 'tu correo'}`}
+            : `Te enviamos un correo a ${email || 'tu correo'}: haz clic en el enlace, o ingresa aquí el código si el correo trae uno.`}
         </p>
         {error && <p className="text-red-500 dark:text-red-400 text-center mb-6">{error}</p>}
 
@@ -164,7 +166,7 @@ function RegisterForm() {
                 inputMode="numeric"
                 autoComplete="one-time-code"
                 value={code}
-                onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 10))}
                 className={`${inputClass} tracking-widest text-center text-xl`}
                 placeholder="123456"
                 required

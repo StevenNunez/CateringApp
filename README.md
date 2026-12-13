@@ -1,91 +1,73 @@
 # CateringApp
 
-App web para pedidos de catering: los clientes navegan el menú, arman su carrito, agendan el evento (fecha, hora, dirección, personas) y siguen el estado del pedido. Los administradores gestionan productos y pedidos desde un panel con calendario.
+App web para pedidos de catering. Los clientes navegan el menú, arman su carrito, agendan el evento (fecha, hora, dirección y personas) y siguen el estado del pedido. Los administradores gestionan productos y pedidos desde un panel con calendario.
 
-**Stack:** React 18, Vite, Tailwind, React Router y **AWS Amplify Gen 2**:
+**Stack:** React 18, Vite, Tailwind y React Router, con **Supabase** (Auth, Postgres con RLS, funciones SQL y Storage). Se publica en **Vercel**.
 
-- Cognito para el login, con el grupo `admin`.
-- AppSync + DynamoDB para los datos.
-- Lambda para crear pedidos y calcular horarios.
-- S3 para las imágenes.
-- Amplify Hosting para el sitio.
-
-La configuración paso a paso de la cuenta de AWS está en [`docs/AWS.md`](docs/AWS.md).
-
-## Ambientes
-
-| Ambiente | Rama | Datos |
-|---|---|---|
-| Desarrollo | `aws-dev` | backend propio, con cuentas demo de cliente y de admin |
-| Producción | `aws-main` | backend propio, solo con la cuenta demo de cliente |
-
-Cada push a `aws-dev` hace todo esto automáticamente (`.github/workflows/aws.yml`):
-
-1. Corre las pruebas.
-2. Espera el build de Amplify.
-3. Crea las cuentas demo y migra los productos.
-4. Prueba la API y la interfaz desplegadas con la cuenta demo.
-5. Si todo pasa, **promueve a `aws-main`** y repite las pruebas allí.
-
-Las cuentas demo son `demo@cateringapp.test` (cliente) y `admin-demo@cateringapp.test` (admin, solo en desarrollo). Su contraseña es el secreto de GitHub `DEMO_PASSWORD`; no está en el código.
+La puesta en marcha de Supabase está en [`docs/SUPABASE.md`](docs/SUPABASE.md).
 
 ## Desarrollo local
 
-**Sin AWS (modo simulado):** la app completa funciona con datos de prueba guardados en el navegador.
-
 ```bash
 npm install
+cp .env.example .env.local   # completa VITE_SUPABASE_URL y VITE_SUPABASE_ANON_KEY
+npm run dev
+```
+
+**Sin Supabase (modo simulado):** la app completa funciona con datos de prueba guardados en el navegador.
+
+```bash
 npm run dev:mock        # http://localhost:5173
 npm run test:ui:mock    # en otra terminal: recorre la app en un navegador (13 pruebas)
 ```
 
-- Cuentas: `demo@cateringapp.test` (cliente) y `admin-demo@cateringapp.test` (admin), contraseña `Demo1234`. Son solo del modo simulado.
-- Al registrarte, el código de verificación es `123456`.
-- `window.__mockReset()` en la consola del navegador reinicia los datos.
+- Cuentas: `demo@cateringapp.test` (cliente) y `admin-demo@cateringapp.test` (admin), contraseña `Demo1234`. Solo existen en el modo simulado.
+- El código de registro es `123456`.
+- `window.__mockReset()` en la consola reinicia los datos.
 - `?latency=0` en la URL quita la demora simulada.
-- El modo simulado reemplaza `src/api/backend.js` y `src/api/auth.js` por `src/mock/`, y aplica las mismas reglas de pedidos que la Lambda.
 
-**Con AWS:**
+**Vercel:** `npm run build:vercel` compila la app real si existen las variables de Supabase; si no, compila el modo demostración, con un aviso visible en todas las páginas.
 
-```bash
-npm install
-npm run test:unit          # lógica de pedidos contra DynamoDB Local (puerto 8000)
-npm run typecheck:backend  # tipos de amplify/
-```
+## Pruebas
 
-Para que el frontend local use el backend de desarrollo, descarga sus outputs (necesitas credenciales de AWS) y arranca Vite:
+| Comando | Qué prueba |
+|---|---|
+| `npm run test:db` | `supabase/schema.sql` en un Postgres real: reglas de acceso (RLS), pedido atómico, stock, cupos por horario y concurrencia. Necesita `DATABASE_URL`. |
+| `npm run test:api` | La capa de datos de la app (`src/api/backend.js` con supabase-js) contra PostgREST, el motor de API de Supabase. Necesita `DATABASE_URL` y `POSTGREST_BIN`. |
+| `npm run test:ui:mock` | La interfaz completa en un navegador, en modo simulado. |
 
-```bash
-npx ampx generate outputs --app-id <APP_ID> --branch aws-dev
-npm run dev
-```
-
-Para solo compilar, sin backend: `cp scripts/fixtures/amplify_outputs.sample.json amplify_outputs.json && npm run build`.
+GitHub Actions (`.github/workflows/ci.yml`) corre las tres en cada push.
 
 ## Estructura
 
 ```
-amplify/
-  auth/ data/ storage/   Cognito, modelo de datos con reglas de acceso, bucket S3
-  functions/place-order/ crea el pedido en una transacción (precios, stock, cupo, carrito)
-  functions/available-times/  horarios disponibles por fecha
-  functions/shared/config.ts  horarios de entrega, cupo por horario, anticipación mínima
-  seed/products.json     catálogo migrado desde Firestore
+supabase/
+  schema.sql             tablas, reglas RLS, place_order y available_times
+  storage.sql            bucket de imágenes y sus permisos
+  seed.sql               catálogo inicial (14 productos)
+  test/                  pruebas de la base y de la API
 src/
-  api/backend.js         ÚNICA capa de datos del frontend (la usan también las pruebas E2E)
-  contexts/AuthContext.jsx  sesión, rol (grupo admin) y registro con código de verificación
-  utils/format.js        formato de precios y fechas (ver nota sobre zonas horarias)
+  api/backend.js         ÚNICA capa de datos del frontend
+  api/auth.js            login, registro con verificación, sesión y rol
+  mock/                  versiones simuladas de las dos anteriores (npm run dev:mock)
+  shared/rules.js        horarios, cupos y anticipación (iguales a schema.sql)
   components/ pages/     pantallas
-scripts/aws/             preparación del ambiente y pruebas E2E que corren en GitHub Actions
-aws/github-oidc-role.yaml  rol de AWS para GitHub Actions (OIDC, sin llaves)
-docs/AUDITORIA.md        auditoría y plan de mejora
+docs/SUPABASE.md         guía de puesta en marcha
 ```
 
-**Fechas:** `eventDate` se guarda como `"YYYY-MM-DD"`. Nunca uses `new Date("YYYY-MM-DD")`, porque lo interpreta en UTC y en Chile muestra el día anterior. Usa `parseLocalDate`, `formatDate` o `isSameDay` de `src/utils/format.js`.
+**Reglas del negocio:**
+- Horarios de entrega de 10:00 a 20:00, cada 2 horas.
+- Máximo 2 pedidos por horario.
+- Para el mismo día, 2 horas de anticipación.
 
-## Crear un administrador real
+Se cambian en `supabase/schema.sql` (`delivery_slots`, `available_times`) y en `src/shared/rules.js`.
 
-En la consola de AWS:
+**Fechas:** `eventDate` es `"YYYY-MM-DD"`. Nunca uses `new Date("YYYY-MM-DD")`, porque lo interpreta en UTC y en Chile muestra el día anterior. Usa `parseLocalDate`, `formatDate` o `isSameDay` de `src/utils/format.js`.
 
-1. Abre Cognito y entra al *User pool* del ambiente.
-2. Ve a *Groups → admin → Add user to group*.
+## Crear un administrador
+
+Regístrate en la app y luego, en Supabase → SQL Editor:
+
+```sql
+update public.profiles set role = 'admin' where email = 'tu-correo@ejemplo.com';
+```

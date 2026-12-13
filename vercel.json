@@ -1,6 +1,6 @@
 {
   "installCommand": "npm install --no-audit --no-fund",
-  "buildCommand": "npm run build:mock",
+  "buildCommand": "npm run build:vercel",
   "outputDirectory": "dist",
   "rewrites": [
     {

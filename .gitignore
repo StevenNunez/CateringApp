@@ -26,11 +26,8 @@ dist-ssr
 
 node_modules/
 dist/
-.envfirestore-debug.log
+.env
+firestore-debug.log
 *-debug.log
 
-# Amplify
-amplify_outputs.json
-.amplify/
-e2e-ui-fallo-*.png
 e2e-mock-fallo-*.png

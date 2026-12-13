@@ -1,0 +1,60 @@
+name: CI
+
+# En cada push: prueba el esquema de Supabase en un Postgres real, compila la
+# app y recorre la interfaz en modo simulado. Vercel publica por su cuenta.
+on:
+  push:
+    branches: [master, 'claude/**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Pruebas (base de datos, build e interfaz)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Esquema de Supabase (reglas de acceso y pedidos)
+        run: npm run test:db
+        env:
+          DATABASE_URL: postgres://postgres@localhost:5432/postgres
+      - name: Capa de datos de la app contra PostgREST (el motor de API de Supabase)
+        run: |
+          curl -sSL https://github.com/PostgREST/postgrest/releases/download/v12.2.12/postgrest-v12.2.12-linux-static-x86-64.tar.xz | tar xJ
+          POSTGREST_BIN=$PWD/postgrest npm run test:api
+        env:
+          DATABASE_URL: postgres://postgres@localhost:5432/postgres
+      - name: Build con Supabase
+        run: npm run build
+        env:
+          VITE_SUPABASE_URL: https://ejemplo.supabase.co
+          VITE_SUPABASE_ANON_KEY: clave-de-ejemplo
+      - name: Interfaz en modo simulado
+        run: |
+          npx playwright install --with-deps chromium
+          npx vite --mode mock --port 5173 --strictPort &
+          for i in $(seq 1 60); do curl -sf http://localhost:5173 >/dev/null && break; sleep 1; done
+          npm run test:ui:mock
+      - name: Capturas de los fallos
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: capturas-modo-simulado
+          path: e2e-mock-fallo-*.png
+          if-no-files-found: ignore

@@ -205,3 +205,5 @@ No se encontró el código original de la API, así que se **reconstruyó** a pa
 ## Próximo paso sugerido
 
 Arreglar **C1 (fechas) y C2 (cantidad del carrito)**: son dos bugs que hoy afectan a cualquier cliente y se corrigen en menos de una hora.
+
+> **Nota (diciembre 2026):** el backend se migró a Supabase. Las menciones a Firebase de este informe describen el estado de la auditoría original; ver `docs/SUPABASE.md`.

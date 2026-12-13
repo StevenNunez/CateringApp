@@ -1,0 +1,48 @@
+name: Supabase · aplicar esquema
+
+# Manual: GitHub → Actions → "Supabase · aplicar esquema" → Run workflow.
+# Aplica supabase/schema.sql, storage.sql y seed.sql (se pueden repetir sin
+# borrar datos) y, si se indica, deja a un usuario como administrador.
+# Requiere el secreto SUPABASE_DB_URL (ver docs/SUPABASE.md).
+on:
+  workflow_dispatch:
+    inputs:
+      admin_email:
+        description: 'Correo de un usuario YA registrado para hacerlo admin (opcional)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    env:
+      DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      ADMIN_EMAIL: ${{ inputs.admin_email }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Revisar el secreto
+        run: |
+          if [ -z "$DB_URL" ]; then echo "::error::Falta el secreto SUPABASE_DB_URL (ver docs/SUPABASE.md)"; exit 1; fi
+      - name: Instalar psql
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client
+      - name: Aplicar esquema, imágenes y catálogo
+        run: |
+          for f in supabase/schema.sql supabase/storage.sql supabase/seed.sql; do
+            echo "→ $f"
+            psql "$DB_URL" -v ON_ERROR_STOP=1 -q -f "$f"
+          done
+      - name: Hacer admin
+        if: inputs.admin_email != ''
+        run: |
+          # La variable va por -v (psql la escapa); solo se interpola leyendo de stdin, no con -c.
+          n=$(echo "update public.profiles set role = 'admin' where lower(email) = lower(:'email') returning id;" \
+            | psql "$DB_URL" -qtA -v ON_ERROR_STOP=1 -v email="$ADMIN_EMAIL" | grep -c . || true)
+          if [ "$n" = "0" ]; then echo "::error::No hay un usuario registrado con ese correo"; exit 1; fi
+          echo "Listo: $ADMIN_EMAIL ahora es admin"
+      - name: Resumen
+        run: |
+          psql "$DB_URL" -tA -c "select 'Productos: ' || count(*) from public.products" >> "$GITHUB_STEP_SUMMARY"
+          psql "$DB_URL" -tA -c "select 'Admins: ' || count(*) from public.profiles where role = 'admin'" >> "$GITHUB_STEP_SUMMARY"

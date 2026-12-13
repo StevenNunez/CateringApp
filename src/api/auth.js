@@ -1,82 +1,71 @@
 /**
- * Autenticación (Cognito vía Amplify). El AuthContext usa SOLO estas funciones,
- * así en `npm run dev:mock` se pueden reemplazar por una versión simulada.
+ * Autenticación con Supabase Auth. El AuthContext usa SOLO estas funciones
+ * (en `npm run dev:mock` se cambian por src/mock/auth.js).
+ * Los errores se lanzan con `name` = código de Supabase (ver utils/authErrors.js).
  */
-import { Hub } from 'aws-amplify/utils';
-import {
-  signIn,
-  signUp,
-  confirmSignUp,
-  resendSignUpCode,
-  autoSignIn,
-  signOut,
-  getCurrentUser,
-  fetchAuthSession,
-  fetchUserAttributes,
-} from 'aws-amplify/auth';
+import { supabase } from './supabaseClient.js';
+
+function fail(error) {
+  const e = new Error(error.message);
+  e.name = error.code || error.name || 'AuthError';
+  throw e;
+}
 
 /** Usuario de la app ({ uid, email, displayName, role }) o null si no hay sesión. */
 export async function loadUser() {
-  try {
-    const { userId } = await getCurrentUser();
-    const [session, attrs] = await Promise.all([fetchAuthSession(), fetchUserAttributes()]);
-    const groups = session.tokens?.accessToken?.payload?.['cognito:groups'] || [];
-    return {
-      uid: userId,
-      email: attrs.email,
-      displayName: attrs.name || '',
-      role: groups.includes('admin') ? 'admin' : 'user',
-    };
-  } catch {
-    return null;
-  }
+  const { data } = await supabase.auth.getSession();
+  const user = data.session?.user;
+  if (!user) return null;
+  const { data: profile } = await supabase.from('profiles').select('name, role').eq('id', user.id).maybeSingle();
+  return {
+    uid: user.id,
+    email: user.email,
+    displayName: profile?.name || user.user_metadata?.name || '',
+    role: profile?.role === 'admin' ? 'admin' : 'user',
+  };
 }
 
-/** Avisa cuando la sesión cambia (login, logout, token vencido). Devuelve la función para dejar de escuchar. */
+/** Avisa cuando la sesión cambia. Devuelve la función para dejar de escuchar. */
 export function onAuthChange(callback) {
-  return Hub.listen('auth', ({ payload }) => {
-    if (['signedIn', 'signedOut', 'tokenRefresh_failure'].includes(payload.event)) callback();
+  const { data } = supabase.auth.onAuthStateChange((event) => {
+    // Se difiere: llamar a Supabase dentro del callback puede bloquear el cliente.
+    if (['SIGNED_IN', 'SIGNED_OUT', 'USER_UPDATED'].includes(event)) setTimeout(callback, 0);
   });
+  return () => data.subscription.unsubscribe();
 }
 
 export async function login(email, password) {
-  // Si quedó una sesión vieja abierta, Amplify no deja iniciar otra.
-  await signOut().catch(() => {});
-  const { nextStep } = await signIn({ username: email.trim(), password });
-  if (nextStep.signInStep === 'CONFIRM_SIGN_UP') {
-    const error = new Error('Cuenta sin verificar');
-    error.name = 'UserNotConfirmedException';
-    throw error;
-  }
-  if (nextStep.signInStep !== 'DONE') {
-    throw new Error(`Paso de inicio de sesión no soportado: ${nextStep.signInStep}`);
-  }
+  const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+  if (error) fail(error);
 }
 
-/** Paso 1 del registro: crea la cuenta y Cognito envía un código al correo. */
+/** Paso 1: crea la cuenta; Supabase manda un correo con enlace (y código, si la plantilla lo incluye). */
 export async function register(email, password, name) {
-  const { nextStep } = await signUp({
-    username: email.trim(),
+  const { data, error } = await supabase.auth.signUp({
+    email: email.trim(),
     password,
-    options: { userAttributes: { email: email.trim(), name: (name || '').trim() }, autoSignIn: true },
+    options: { data: { name: (name || '').trim() }, emailRedirectTo: `${window.location.origin}/` },
   });
-  return { needsCode: nextStep.signUpStep === 'CONFIRM_SIGN_UP' };
-}
-
-/** Paso 2 del registro: valida el código y deja la sesión iniciada. */
-export async function confirmRegistration(email, code, password) {
-  const { nextStep } = await confirmSignUp({ username: email.trim(), confirmationCode: code.trim() });
-  if (nextStep.signUpStep === 'COMPLETE_AUTO_SIGN_IN') {
-    try {
-      await autoSignIn();
-      return;
-    } catch {
-      // autoSignIn solo funciona en la misma pestaña del registro; si no, login normal.
-    }
+  if (error) fail(error);
+  // Con confirmación activada, un correo ya registrado "funciona" pero sin identidades.
+  if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+    fail({ code: 'user_already_exists', message: 'User already registered' });
   }
-  if (password) await signIn({ username: email.trim(), password });
+  return { needsCode: !data.session };
 }
 
-export const resendCode = (email) => resendSignUpCode({ username: email.trim() });
+/** Paso 2: valida el código del correo y deja la sesión iniciada. */
+export async function confirmRegistration(email, code) {
+  const { error } = await supabase.auth.verifyOtp({ email: email.trim(), token: code.trim(), type: 'email' });
+  if (error) fail(error);
+}
 
-export const logout = () => signOut();
+export async function resendCode(email) {
+  const { error } = await supabase.auth.resend({ type: 'signup', email: email.trim() });
+  if (error) fail(error);
+}
+
+export async function logout() {
+  const { error } = await supabase.auth.signOut();
+  if (error) fail(error);
+}
