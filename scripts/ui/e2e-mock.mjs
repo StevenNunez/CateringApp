@@ -187,8 +187,8 @@ await run('Escritorio', { viewport: { width: 1366, height: 850 } }, [
     await p.getByRole('button', { name: 'Ver productos' }).click();
     await p.getByRole('button', { name: 'Editar Arroz con Pollo' }).click();
     const recipe = p.locator('[aria-label="Receta de Arroz con Pollo"]');
-    await recipe.getByLabel('Ingrediente 1').fill('Arroz');
-    await recipe.getByLabel('Cantidad 1').fill('120');
+    await recipe.getByLabel('Ingrediente 1', { exact: true }).fill('Arroz');
+    await recipe.getByLabel('Cantidad 1', { exact: true }).fill('120');
     await recipe.getByRole('button', { name: 'Guardar receta' }).click();
     await p.getByText('Receta guardada').first().waitFor();
     await p.getByRole('button', { name: 'Ver hoja del día' }).click();
