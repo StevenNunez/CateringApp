@@ -13,12 +13,34 @@ create table if not exists public.profiles (
   created_at timestamptz not null default now()
 );
 
+-- Ajustes privados de la app (correos de admin, URL de notificaciones...).
+-- Solo los lee la base y las funciones del servidor: nadie desde el navegador.
+create table if not exists public.app_settings (
+  key text primary key,
+  value text not null
+);
+alter table public.app_settings enable row level security;
+revoke all on public.app_settings from anon, authenticated;
+
+-- ¿Este correo está en la lista de administradores (ajuste admin_emails, separados por coma)?
+create or replace function public.is_configured_admin(p_email text)
+returns boolean language sql stable security definer set search_path = public as $$
+  select coalesce(lower(trim(p_email)) = any (
+    select lower(trim(x)) from public.app_settings s, unnest(string_to_array(s.value, ',')) x
+    where s.key = 'admin_emails'), false);
+$$;
+revoke all on function public.is_configured_admin(text) from public, anon, authenticated;
+
 -- Crea el perfil al registrarse (el nombre viene de signUp options.data.name).
 create or replace function public.handle_new_user()
 returns trigger language plpgsql security definer set search_path = public as $$
 begin
-  insert into public.profiles (id, email, name)
-  values (new.id, new.email, coalesce(new.raw_user_meta_data ->> 'name', ''))
+  insert into public.profiles (id, email, name, role)
+  values (new.id, new.email, coalesce(new.raw_user_meta_data ->> 'name', ''),
+          -- Solo se es admin con el correo ya confirmado: registrarse con el correo de
+          -- otro sin confirmarlo no da permisos.
+          case when new.email_confirmed_at is not null and public.is_configured_admin(new.email)
+               then 'admin' else 'user' end)
   on conflict (id) do nothing;
   return new;
 end $$;
@@ -28,11 +50,34 @@ create trigger on_auth_user_created
   after insert on auth.users
   for each row execute function public.handle_new_user();
 
+-- Al confirmar el correo, si está en la lista de administradores pasa a admin.
+create or replace function public.handle_user_confirmed()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if public.is_configured_admin(new.email) then
+    update public.profiles set role = 'admin' where id = new.id;
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists on_auth_user_confirmed on auth.users;
+create trigger on_auth_user_confirmed
+  after update of email_confirmed_at on auth.users
+  for each row
+  when (old.email_confirmed_at is null and new.email_confirmed_at is not null)
+  execute function public.handle_user_confirmed();
+
 -- Perfiles de usuarios que ya existían antes de este script.
 insert into public.profiles (id, email, name)
 select u.id, u.email, coalesce(u.raw_user_meta_data ->> 'name', '')
 from auth.users u
 on conflict (id) do nothing;
+
+-- Administradores de la lista que ya tenían su correo confirmado.
+update public.profiles p set role = 'admin'
+from auth.users u
+where u.id = p.id and u.email_confirmed_at is not null
+  and public.is_configured_admin(u.email) and p.role <> 'admin';
 
 create or replace function public.is_admin()
 returns boolean language sql stable security definer set search_path = public as $$

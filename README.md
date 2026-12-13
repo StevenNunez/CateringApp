@@ -45,6 +45,8 @@ supabase/
   schema.sql             tablas, reglas RLS, place_order y available_times
   storage.sql            bucket de imágenes y sus permisos
   seed.sql               catálogo inicial (14 productos)
+  notifications.sql      avisos por correo (bienvenida, pedidos, cambios de estado)
+  functions/notify/      Edge Function que envía esos correos por SMTP
   test/                  pruebas de la base y de la API
 src/
   api/backend.js         ÚNICA capa de datos del frontend
@@ -66,8 +68,8 @@ Se cambian en `supabase/schema.sql` (`delivery_slots`, `available_times`) y en `
 
 ## Crear un administrador
 
-Regístrate en la app y luego, en Supabase → SQL Editor:
+Agrega el correo a la lista `admin_emails` en `public.app_settings` (ver `docs/SUPABASE.md`, paso 4). La cuenta pasa a admin cuando confirma su correo.
 
-```sql
-update public.profiles set role = 'admin' where email = 'tu-correo@ejemplo.com';
-```
+## Correos
+
+Los correos de la cuenta los envía Supabase Auth con el SMTP configurado en el panel. Los de la app (bienvenida, pedido recibido, aviso al admin y cambios de estado) los envía la Edge Function `notify`. La configuración está en `docs/SUPABASE.md`, paso 5.

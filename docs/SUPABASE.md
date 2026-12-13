@@ -55,14 +55,50 @@ Así, el enlace del correo de verificación vuelve a la app y no a una página q
 ## Paso 4. Cuentas demo y administrador
 
 1. En la app publicada, **regístrate** con tu cuenta de administrador y con una cuenta demo de cliente. Las contraseñas las eliges tú.
-2. Haz admin a tu cuenta. En **SQL Editor**:
+2. Para que tu cuenta sea admin, pon tu correo en la lista de administradores. En **SQL Editor**:
 
    ```sql
-   update public.profiles set role = 'admin' where email = 'tu-correo@ejemplo.com';
+   insert into public.app_settings (key, value) values ('admin_emails', 'tu-correo@ejemplo.com')
+   on conflict (key) do update set value = excluded.value;
    ```
 
-   Cierra sesión y vuelve a entrar: aparece el **Panel de Administración**.
+   Separa varios correos con comas. La cuenta pasa a admin cuando **confirma su correo**: registrarse con un correo ajeno sin confirmarlo no da permisos. Si la cuenta ya estaba confirmada, vuelve a ejecutar `schema.sql` o cambia el rol a mano con `update public.profiles set role = 'admin' where email = '...'`. Cierra sesión y vuelve a entrar: aparece el **Panel de Administración**.
 3. Sube las fotos de los productos desde el panel. Las de Firebase no se pueden recuperar.
+
+---
+
+## Paso 5. Correos (bienvenida, pedidos y avisos)
+
+Hay dos tipos de correo y los dos salen por el mismo servidor SMTP (por ejemplo Zoho, puerto 465):
+
+**A. Correos de la cuenta** (confirmar el registro, recuperar la contraseña). Los envía Supabase Auth. Sin un SMTP propio, Supabase solo envía unos pocos correos por hora y solo a los miembros de tu equipo, así que configúralo:
+
+1. **Authentication → Emails → SMTP Settings → Enable custom SMTP**:
+   - Sender email: tu correo remitente. Sender name: `Catering Apps`.
+   - Host `smtp.zoho.com`, Port `465`, Username: el mismo correo, Password: su contraseña.
+   Si tu cuenta de Zoho tiene verificación en dos pasos, usa una **contraseña de aplicación** de Zoho.
+2. En **Authentication → Emails → Templates** puedes traducir los textos. En *Confirm signup*, agrega `Tu código: {{ .Token }}` si quieres que el correo traiga además un código.
+
+**B. Correos de la app** (bienvenida al confirmar la cuenta, confirmación del pedido al cliente, aviso de pedido nuevo a los admins y aviso al cliente cuando cambia el estado). Los envía la Edge Function `notify`:
+
+1. Ejecuta [`supabase/notifications.sql`](../supabase/notifications.sql) en el SQL Editor.
+2. Despliega la función [`supabase/functions/notify`](../supabase/functions/notify/index.ts) (`supabase functions deploy notify --no-verify-jwt`, o pídeselo a Claude).
+3. Carga los ajustes del correo en el SQL Editor:
+
+   ```sql
+   insert into public.app_settings (key, value) values
+     ('notify_url', 'https://<tu-proyecto>.supabase.co/functions/v1/notify'),
+     ('site_url', 'https://catering-app-xi.vercel.app'),
+     ('smtp_host', 'smtp.zoho.com'), ('smtp_port', '465'),
+     ('smtp_user', 'tu-correo-remitente@ejemplo.com'),
+     ('mail_from_name', 'Catering Apps')
+   on conflict (key) do update set value = excluded.value;
+   ```
+
+   Los avisos de pedido nuevo van a los correos de `admin_emails`.
+4. **Edge Functions → Secrets → Add new secret**: nombre `SMTP_PASS`, valor: la contraseña del correo remitente. La contraseña va solo aquí: nunca en el código ni en el chat.
+
+Para revisar los envíos: `select * from public.notification_log order by id desc;`. La columna `error` dice por qué falló un correo. Cada aviso se envía una sola vez: si falló y quieres reintentarlo, borra su fila.
 
 ---
 
@@ -75,7 +111,7 @@ Si más adelante cambia el esquema, Claude puede aplicarlo desde GitHub sin que 
    - Name: `SUPABASE_DB_URL`
    - Value: esa URI
 
-Desde ahí, **Actions → "Supabase · aplicar esquema" → Run workflow** aplica los tres scripts. Si escribes un correo en el campo del formulario, además deja admin a ese usuario.
+Desde ahí, **Actions → "Supabase · aplicar esquema" → Run workflow** aplica los scripts. Si escribes un correo en el campo del formulario, además deja admin a ese usuario.
 
 ## Probar sin Supabase
 

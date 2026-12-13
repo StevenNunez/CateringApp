@@ -27,7 +27,7 @@ before(async () => {
   const url = ADMIN_URL.replace(/\/[^/]*$/, `/${DB}`);
   admin = new pg.Client(url);
   await admin.connect();
-  for (const f of ['test/supabase-stub.sql', 'schema.sql', 'storage.sql', 'seed.sql']) await admin.query(sql(f));
+  for (const f of ['test/supabase-stub.sql', 'schema.sql', 'storage.sql', 'seed.sql', 'notifications.sql']) await admin.query(sql(f));
   pool = new pg.Pool({ connectionString: url, max: 6 });
   ana = await newUser('ana@test.cl', 'Ana');
   beto = await newUser('beto@test.cl', 'Beto');
@@ -203,4 +203,60 @@ test('concurrencia: dos pedidos por la última unidad, solo uno gana', async () 
 test('imágenes: solo el admin sube al bucket de productos', async () => {
   await denied(rows(ana, `insert into storage.objects (bucket_id, name) values ('product-images', 'x.jpg')`));
   await rows(jefa, `insert into storage.objects (bucket_id, name) values ('product-images', 'y.jpg')`);
+});
+
+test('admin por lista: solo con el correo confirmado, y nadie lee los ajustes', async () => {
+  await admin.query(`insert into app_settings (key, value) values ('admin_emails', 'Jefe@Test.cl, otra@test.cl')
+    on conflict (key) do update set value = excluded.value`);
+  const jefe = await newUser('jefe@test.cl', 'Jefe');
+  const role = async (id) => (await admin.query('select role from profiles where id = $1', [id])).rows[0].role;
+  assert.equal(await role(jefe), 'user', 'sin confirmar el correo no es admin');
+  await admin.query('update auth.users set email_confirmed_at = now() where id = $1', [jefe]);
+  assert.equal(await role(jefe), 'admin');
+  // registrado ya confirmado (p. ej. con la confirmación desactivada)
+  const { rows: [o] } = await admin.query(
+    `insert into auth.users (email, email_confirmed_at) values ('otra@test.cl', now()) returning id`);
+  assert.equal(await role(o.id), 'admin');
+  // confirmar a alguien fuera de la lista no da permisos
+  await admin.query('update auth.users set email_confirmed_at = now() where id = $1', [beto]);
+  assert.equal(await role(beto), 'user');
+  await denied(rows(ana, 'select * from app_settings'));
+  await denied(rows(jefa, 'select * from notification_log'));
+  await denied(rows(ana, `select notify_event('welcome', 'x')`));
+});
+
+test('correos: avisos de bienvenida, pedido nuevo y cambio de estado', async () => {
+  const calls = async () => (await admin.query('select url, body, headers from net.calls order by id')).rows;
+  await admin.query('delete from net.calls');
+  await admin.query('delete from cart_items');
+  await admin.query(`delete from app_settings where key = 'notify_url'`);
+  // sin notify_url configurada no se envía nada (y el pedido funciona igual)
+  const p = await product('Chicha Morada');
+  await rows(beto, 'insert into cart_items (product_id, quantity) values ($1, 1)', [p.id]);
+  await placeOrder(beto, futureDate(40), '16:00');
+  assert.equal((await calls()).length, 0);
+
+  await admin.query(`insert into app_settings (key, value) values ('notify_url', 'https://x.test/functions/v1/notify')`);
+  const secret = (await admin.query(`select value from app_settings where key = 'notify_secret'`)).rows[0].value;
+  assert.ok(secret.length >= 32);
+
+  const nuevo = await newUser('nuevo@test.cl', 'Nuevo');
+  await admin.query('update auth.users set email_confirmed_at = now() where id = $1', [nuevo]);
+  await admin.query('update auth.users set email_confirmed_at = now() where id = $1', [nuevo]); // sin repetir
+
+  await rows(beto, 'insert into cart_items (product_id, quantity) values ($1, 1)', [p.id]);
+  const r = await placeOrder(beto, futureDate(41), '16:00');
+  await rows(jefa, `update orders set status = 'Confirmed' where id = $1`, [r.id]);
+  await rows(jefa, `update orders set address = address where id = $1`, [r.id]).catch(() => {}); // no es cambio de estado
+
+  const got = await calls();
+  assert.deepEqual(got.map((c) => c.body), [
+    { kind: 'welcome', ref: nuevo },
+    { kind: 'order_created', ref: r.id },
+    { kind: 'order_status', ref: `${r.id}:Confirmed` },
+  ]);
+  for (const c of got) {
+    assert.equal(c.url, 'https://x.test/functions/v1/notify');
+    assert.equal(c.headers['x-notify-secret'], secret);
+  }
 });

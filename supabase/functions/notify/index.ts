@@ -1,0 +1,178 @@
+// Edge Function "notify": envía los correos automáticos de CateringApp.
+//
+// La llama la base de datos (supabase/notifications.sql) con { kind, ref } y la
+// cabecera x-notify-secret. La función NO confía en el contenido del aviso:
+// vuelve a leer el pedido o el usuario en la base y registra cada envío en
+// notification_log para no mandar el mismo correo dos veces.
+//
+// Secreto necesario (Supabase → Edge Functions → Secrets): SMTP_PASS.
+// El resto de los datos (servidor, usuario, remitente, admins) está en app_settings.
+import { createClient } from 'jsr:@supabase/supabase-js@2';
+import nodemailer from 'npm:nodemailer@6.9.16';
+
+type Settings = Record<string, string>;
+type Mail = { to: string; subject: string; title: string; body: string; cta?: { label: string; href: string } };
+
+const STATUS_LABEL: Record<string, string> = {
+  Pending: 'Pendiente',
+  Confirmed: 'Confirmado',
+  InProgress: 'En preparación',
+  Shipped: 'En camino',
+  Delivered: 'Entregado',
+  Cancelled: 'Cancelado',
+};
+
+const STATUS_TEXT: Record<string, string> = {
+  Confirmed: 'Confirmamos tu pedido. Ya lo tenemos agendado.',
+  InProgress: 'Estamos preparando tu pedido.',
+  Shipped: 'Tu pedido va en camino.',
+  Delivered: 'Tu pedido fue entregado. ¡Que lo disfruten!',
+  Cancelled: 'Tu pedido fue cancelado. Si no esperabas este cambio, contáctanos.',
+  Pending: 'Tu pedido volvió a quedar pendiente de confirmación.',
+};
+
+const db = createClient(
+  Deno.env.get('SUPABASE_URL')!,
+  Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
+  { auth: { persistSession: false } },
+);
+
+const esc = (s: unknown) =>
+  String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+const clp = (n: number) => '$' + Math.round(n || 0).toLocaleString('es-CL');
+const code = (id: string) => '#' + id.replace(/-/g, '').slice(0, 6).toUpperCase();
+const longDate = (d: string) =>
+  new Date(d + 'T12:00:00Z').toLocaleDateString('es-CL', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
+
+function layout(m: Mail, brand: string) {
+  const cta = m.cta
+    ? `<p style="margin:28px 0 8px"><a href="${esc(m.cta.href)}" style="background:#b45309;color:#fff;text-decoration:none;padding:12px 22px;border-radius:8px;font-weight:600;display:inline-block">${esc(m.cta.label)}</a></p>`
+    : '';
+  return `<!doctype html><html lang="es"><body style="margin:0;background:#f5f1ea;font-family:Arial,Helvetica,sans-serif;color:#2d2a26">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:24px 12px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#fff;border-radius:12px;overflow:hidden">
+<tr><td style="background:#2d2a26;color:#fff;padding:18px 28px;font-size:20px;font-weight:700">${esc(brand)}</td></tr>
+<tr><td style="padding:28px">
+<h1 style="font-size:22px;margin:0 0 16px">${esc(m.title)}</h1>
+${m.body}${cta}
+</td></tr>
+<tr><td style="padding:16px 28px;background:#faf7f2;color:#7a7268;font-size:12px">Recibes este correo porque tienes una cuenta en ${esc(brand)}.</td></tr>
+</table></td></tr></table></body></html>`;
+}
+
+function orderTable(order: any) {
+  const rows = (order.items || [])
+    .map((i: any) => `<tr><td style="padding:6px 0">${esc(i.quantity)} × ${esc(i.name)}</td><td align="right" style="padding:6px 0">${clp(i.price * i.quantity)}</td></tr>`)
+    .join('');
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-top:1px solid #eee;border-bottom:1px solid #eee;margin:16px 0;font-size:14px">
+${rows}<tr><td style="padding:10px 0;font-weight:700">Total</td><td align="right" style="padding:10px 0;font-weight:700">${clp(order.total)}</td></tr></table>
+<p style="font-size:14px;line-height:1.6;margin:0">
+<strong>Entrega:</strong> ${esc(longDate(order.event_date))}, ${esc(order.delivery_time)} h<br>
+<strong>Dirección:</strong> ${esc(order.address)}<br>
+<strong>Personas:</strong> ${esc(order.people_count)}</p>`;
+}
+
+async function buildMails(kind: string, ref: string, s: Settings): Promise<Mail[]> {
+  const site = (s.site_url || '').replace(/\/$/, '');
+  const admins = (s.admin_emails || '').split(',').map((x) => x.trim()).filter(Boolean);
+
+  if (kind === 'welcome') {
+    const { data, error } = await db.auth.admin.getUserById(ref);
+    if (error || !data.user?.email) throw new Error('usuario no encontrado');
+    const name = (data.user.user_metadata?.name || '').split(' ')[0];
+    return [{
+      to: data.user.email,
+      subject: `¡Bienvenido/a a ${s.mail_from_name || 'Catering Apps'}!`,
+      title: name ? `¡Hola, ${name}!` : '¡Hola!',
+      body: `<p style="line-height:1.6">Tu cuenta quedó lista. Ya puedes armar tu pedido, elegir fecha y hora de entrega y seguir su estado en línea.</p>`,
+      cta: site ? { label: 'Ver el menú', href: `${site}/products` } : undefined,
+    }];
+  }
+
+  const [orderId, status] = ref.split(':');
+  const { data: order, error } = await db.from('orders').select('*').eq('id', orderId).single();
+  if (error || !order) throw new Error('pedido no encontrado');
+
+  if (kind === 'order_created') {
+    const mails: Mail[] = [{
+      to: order.user_email,
+      subject: `Recibimos tu pedido ${code(order.id)}`,
+      title: '¡Gracias por tu pedido!',
+      body: `<p style="line-height:1.6">Recibimos tu pedido <strong>${code(order.id)}</strong>. Te avisaremos por correo cuando lo confirmemos.</p>${orderTable(order)}`,
+      cta: site ? { label: 'Ver mis pedidos', href: `${site}/orders` } : undefined,
+    }];
+    for (const to of admins) {
+      mails.push({
+        to,
+        subject: `Nuevo pedido ${code(order.id)} · ${clp(order.total)}`,
+        title: `Nuevo pedido ${code(order.id)}`,
+        body: `<p style="line-height:1.6"><strong>Cliente:</strong> ${esc(order.user_name || '')} (${esc(order.user_email)})</p>${orderTable(order)}`,
+        cta: site ? { label: 'Abrir el panel', href: `${site}/admin` } : undefined,
+      });
+    }
+    return mails;
+  }
+
+  if (kind === 'order_status') {
+    // Si el estado volvió a cambiar antes de enviar, avisamos solo el último.
+    if (order.status !== status) return [];
+    return [{
+      to: order.user_email,
+      subject: `Tu pedido ${code(order.id)}: ${STATUS_LABEL[status] || status}`,
+      title: `Pedido ${code(order.id)}: ${STATUS_LABEL[status] || status}`,
+      body: `<p style="line-height:1.6">${esc(STATUS_TEXT[status] || 'El estado de tu pedido cambió.')}</p>${orderTable(order)}`,
+      cta: site ? { label: 'Ver mis pedidos', href: `${site}/orders` } : undefined,
+    }];
+  }
+
+  throw new Error(`tipo desconocido: ${kind}`);
+}
+
+Deno.serve(async (req) => {
+  if (req.method !== 'POST') return new Response('Method not allowed', { status: 405 });
+
+  const { data: rows } = await db.from('app_settings').select('key, value');
+  const s: Settings = Object.fromEntries((rows || []).map((r: any) => [r.key, r.value]));
+  if (!s.notify_secret || req.headers.get('x-notify-secret') !== s.notify_secret) {
+    return new Response('Unauthorized', { status: 401 });
+  }
+
+  const { kind, ref } = await req.json().catch(() => ({}));
+  if (typeof kind !== 'string' || typeof ref !== 'string') return new Response('Bad request', { status: 400 });
+
+  // Un solo envío por (kind, ref): si ya está registrado, no se repite.
+  const { data: log } = await db.from('notification_log')
+    .upsert({ kind, ref }, { onConflict: 'kind,ref', ignoreDuplicates: true })
+    .select('id').maybeSingle();
+  if (!log) return Response.json({ skipped: 'ya enviado' });
+
+  try {
+    const pass = Deno.env.get('SMTP_PASS');
+    if (!pass) throw new Error('falta el secreto SMTP_PASS');
+    if (!s.smtp_user) throw new Error('falta smtp_user en app_settings');
+    const port = Number(s.smtp_port || 465);
+    const transport = nodemailer.createTransport({
+      host: s.smtp_host || 'smtp.zoho.com',
+      port,
+      secure: port === 465,
+      auth: { user: s.smtp_user, pass },
+    });
+    const brand = s.mail_from_name || 'Catering Apps';
+    const mails = await buildMails(kind, ref, s);
+    for (const m of mails) {
+      await transport.sendMail({
+        from: `"${brand}" <${s.smtp_user}>`,
+        to: m.to,
+        subject: m.subject,
+        html: layout(m, brand),
+      });
+    }
+    await db.from('notification_log').update({ sent_at: new Date().toISOString(), error: null }).eq('id', log.id);
+    return Response.json({ sent: mails.length });
+  } catch (e) {
+    const msg = String((e as Error)?.message || e).slice(0, 500);
+    await db.from('notification_log').update({ error: msg }).eq('id', log.id);
+    console.error(`notify ${kind} ${ref}: ${msg}`);
+    return Response.json({ error: msg }, { status: 500 });
+  }
+});

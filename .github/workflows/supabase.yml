@@ -1,7 +1,7 @@
 name: Supabase · aplicar esquema
 
 # Manual: GitHub → Actions → "Supabase · aplicar esquema" → Run workflow.
-# Aplica supabase/schema.sql, storage.sql y seed.sql (se pueden repetir sin
+# Aplica supabase/schema.sql, storage.sql, seed.sql y notifications.sql (se pueden repetir sin
 # borrar datos) y, si se indica, deja a un usuario como administrador.
 # Requiere el secreto SUPABASE_DB_URL (ver docs/SUPABASE.md).
 on:
@@ -30,7 +30,7 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client
       - name: Aplicar esquema, imágenes y catálogo
         run: |
-          for f in supabase/schema.sql supabase/storage.sql supabase/seed.sql; do
+          for f in supabase/schema.sql supabase/storage.sql supabase/seed.sql supabase/notifications.sql; do
             echo "→ $f"
             psql "$DB_URL" -v ON_ERROR_STOP=1 -q -f "$f"
           done
