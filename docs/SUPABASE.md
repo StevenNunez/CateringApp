@@ -105,6 +105,27 @@ Para revisar los envíos: `select * from public.notification_log order by id des
 
 ---
 
+## Paso 6. Pagos: Mercado Pago y transferencia bancaria
+
+Cada pedido se paga con un abono del 50% al pedir y el saldo el día de la entrega (o todo de una vez, si el cliente quiere). El cliente paga desde **Mis pedidos**.
+
+**Transferencia bancaria.** En la app, entra como admin → **Panel → Pagos** y completa banco, tipo y número de cuenta, titular, RUT y correo. Los clientes ven esos datos en sus pedidos y tienen un botón **Ya transferí**, que te manda un correo. Cuando veas el dinero en tu cuenta, registra el pago en **Pedidos** (abono, total o monto a mano). Los datos bancarios se guardan en la base, nunca en el código.
+
+**Mercado Pago (Checkout Pro).** La función `payments` crea el cobro y registra sola los pagos aprobados.
+
+1. En [mercadopago.cl/developers](https://www.mercadopago.cl/developers/panel/app), entra con tu cuenta de Mercado Pago y crea una aplicación: tipo **Pagos online**, producto **Checkout Pro**.
+2. En la aplicación, abre **Credenciales de producción** y copia el **Access Token** (empieza con `APP_USR-`). Para probar primero sin cobrar de verdad, usa el Access Token de **Credenciales de prueba** (empieza con `TEST-`).
+3. En Supabase, ve a **Edge Functions → Secrets → Add new secret**: nombre `MP_ACCESS_TOKEN`, valor el Access Token. No lo pegues en ningún chat ni archivo.
+4. Recomendado: en la aplicación de Mercado Pago, abre **Webhooks → Configurar notificaciones**, pon la URL
+   `https://<tu-proyecto>.supabase.co/functions/v1/payments?source=mp`, marca el evento **Pagos** y guarda. Copia la **clave secreta** que aparece y guárdala en Supabase como el secreto `MP_WEBHOOK_SECRET` (así la función valida la firma de cada aviso).
+5. En la app, **Panel → Pagos**, activa **Aceptar pagos con Mercado Pago**.
+
+La app nunca decide el monto ni si un pago se aprobó: la base calcula cuánto cobrar y la función consulta cada pago en Mercado Pago antes de sumarlo al pedido. Un mismo pago no se suma dos veces. Cada pago recibido le llega por correo al cliente.
+
+Para revisar los pagos: `select * from public.payments order by created_at desc;`. Si algo falla, mira los registros de la función `payments` en **Edge Functions → payments → Logs**.
+
+---
+
 ## Opcional: que Claude aplique los cambios de la base por ti
 
 Si más adelante cambia el esquema, Claude puede aplicarlo desde GitHub sin que copies y pegues nada. Para eso:

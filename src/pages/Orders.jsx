@@ -1,10 +1,11 @@
 
-import { useState, useEffect, useContext } from 'react';
+import { useState, useEffect, useContext, useCallback } from 'react';
 import { AuthContext } from '../contexts/AuthContext';
 import { toast } from 'react-toastify';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, Link, useSearchParams } from 'react-router-dom';
 import { ShoppingBag, Calendar, Clock, MapPin, Users, Wallet } from 'lucide-react';
-import { listOrders, isAuthError } from '../api/backend';
+import { listOrders, isAuthError, getPaymentSettings, confirmMercadoPago } from '../api/backend';
+import PayOptions from '../components/PayOptions';
 import ProductImage from '../components/ProductImage';
 import { formatPrice, formatLongDate, orderCode, sortByCreatedAtDesc } from '../utils/format';
 import OrderProgress from '../components/OrderProgress';
@@ -19,7 +20,7 @@ const PAYMENT_STYLE = {
 };
 
 /** Estado de pago de un pedido: abono, saldo o pagado. */
-export function PaymentBox({ order }) {
+export function PaymentBox({ order, settings, onPaid }) {
   const p = paymentSummary(order);
   const dueNow = order.paymentPlan === 'full' ? p.total : p.deposit;
   return (
@@ -35,7 +36,8 @@ export function PaymentBox({ order }) {
         <dt className="font-semibold">Saldo</dt>
         <dd className="text-right font-semibold">{formatPrice(p.balance)}</dd>
       </dl>
-      {p.state === 'unpaid' && (
+      <PayOptions order={order} settings={settings} onPaid={onPaid} />
+      {p.state === 'unpaid' && !settings?.mercadopagoEnabled && !settings?.bankName && (
         <p className="mt-2 text-xs">
           Para reservar, {order.paymentPlan === 'full' ? 'el pago total' : `el abono del ${DEPOSIT_PERCENT}%`} es de{' '}
           <strong>{formatPrice(dueNow)}</strong>. Te contactaremos para coordinarlo.
@@ -50,7 +52,47 @@ function Orders() {
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [paySettings, setPaySettings] = useState(null);
+  const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
+
+  const reload = useCallback(async () => {
+    try {
+      setOrders(sortByCreatedAtDesc(await listOrders()));
+    } catch (err) {
+      toast.error('Error al cargar los pedidos: ' + err.message);
+    }
+  }, []);
+
+  // Vuelta desde Mercado Pago: ?pago=ok|pendiente|error&payment_id=...
+  useEffect(() => {
+    const result = params.get('pago');
+    if (!result || authLoading || !user) return;
+    const paymentId = params.get('payment_id');
+    setParams({}, { replace: true });
+    if (result === 'error') {
+      toast.error('El pago no se completó. Puedes intentarlo de nuevo.');
+      return;
+    }
+    if (result === 'pendiente') {
+      toast.info('Tu pago quedó pendiente en Mercado Pago. Te avisaremos por correo cuando se apruebe.');
+      return;
+    }
+    (async () => {
+      try {
+        if (paymentId && /^\d+$/.test(paymentId)) await confirmMercadoPago(paymentId);
+        toast.success('¡Pago recibido! Gracias.');
+      } catch {
+        toast.info('Estamos confirmando tu pago; puede tardar unos minutos.');
+      }
+      reload();
+    })();
+  }, [params, setParams, authLoading, user, reload]);
+
+  useEffect(() => {
+    if (!user || user.role === 'admin') return;
+    getPaymentSettings().then(setPaySettings, () => setPaySettings(null));
+  }, [user]);
 
   useEffect(() => {
     if (authLoading) return;
@@ -219,7 +261,7 @@ function Orders() {
                   </ul>
                 </div>
               )}
-              <PaymentBox order={order} />
+              <PaymentBox order={order} settings={paySettings} onPaid={reload} />
             </div>
           ))}
         </div>

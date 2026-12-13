@@ -134,7 +134,7 @@ async function buildMails(kind: string, ref: string, s: Settings): Promise<Mail[
       title: '¡Gracias por tu pedido!',
       body: `<p style="line-height:1.6">Recibimos tu pedido <strong>${code(order.id)}</strong>. Para reservarlo, ${
         order.payment_plan === 'full' ? 'el pago total' : 'el abono del 50%'
-      } es de <strong>${clp(order.payment_plan === 'full' ? order.total : deposit(order.total))}</strong>. Te contactaremos para coordinar el pago y confirmar tu pedido.</p>${orderTable(order)}`,
+      } es de <strong>${clp(order.payment_plan === 'full' ? order.total : deposit(order.total))}</strong>. Puedes pagarlo desde <em>Mis pedidos</em> (Mercado Pago o transferencia, según lo disponible); al recibirlo confirmamos tu pedido.</p>${orderTable(order)}`,
       cta: site ? { label: 'Ver mis pedidos', href: `${site}/orders` } : undefined,
     }];
     for (const to of admins) {
@@ -175,6 +175,18 @@ async function buildMails(kind: string, ref: string, s: Settings): Promise<Mail[
       }</p>${orderTable(order)}`,
       cta: site ? { label: 'Ver mis pedidos', href: `${site}/orders` } : undefined,
     }];
+  }
+
+  if (kind === 'transfer_reported') {
+    // Si ya se registró el pago antes de enviar, no hace falta avisar.
+    if (!order.transfer_reported_at) return [];
+    return admins.map((to) => ({
+      to,
+      subject: `Transferencia informada · pedido ${code(order.id)}`,
+      title: 'Un cliente informó una transferencia',
+      body: `<p style="line-height:1.6"><strong>${esc(order.user_name || '')}</strong> (${esc(order.user_email)}) avisó que transfirió para el pedido <strong>${code(order.id)}</strong>. Revisa tu cuenta y, si llegó, regístralo en el panel (Pedidos → Registrar abono o pago).</p>${orderTable(order)}`,
+      cta: site ? { label: 'Abrir el panel', href: `${site}/admin` } : undefined,
+    }));
   }
 
   throw new Error(`tipo desconocido: ${kind}`);

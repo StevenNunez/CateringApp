@@ -107,6 +107,7 @@ const toOrder = (r) => ({
   extras: r.extras || [],
   paymentPlan: r.payment_plan,
   amountPaid: r.amount_paid || 0,
+  transferReportedAt: r.transfer_reported_at || null,
   status: r.status,
   createdAt: r.created_at,
   updatedAt: r.updated_at,
@@ -201,6 +202,76 @@ export async function updateOrderStatus(id, status) {
 /** Admin: registra cuánto lleva pagado el cliente (en pesos, entre 0 y el total). */
 export async function updateOrderPayment(id, amountPaid) {
   unwrap(await supabase.from('orders').update({ amount_paid: amountPaid }).eq('id', id).select('id').single());
+}
+
+// ---------- pagos ----------
+const toPaymentSettings = (r) => ({
+  bankName: r?.bank_name || '',
+  accountType: r?.account_type || '',
+  accountNumber: r?.account_number || '',
+  holderName: r?.holder_name || '',
+  holderRut: r?.holder_rut || '',
+  transferEmail: r?.transfer_email || '',
+  mercadopagoEnabled: Boolean(r?.mercadopago_enabled),
+});
+
+/** Datos de pago (transferencia y si Mercado Pago está activo). Requiere sesión. */
+export async function getPaymentSettings() {
+  return toPaymentSettings(unwrap(await supabase.from('payment_settings').select('*').maybeSingle()));
+}
+
+/** Admin: guarda los datos bancarios y activa/desactiva Mercado Pago. */
+export async function savePaymentSettings(s) {
+  const row = unwrap(
+    await supabase
+      .from('payment_settings')
+      .update({
+        bank_name: s.bankName?.trim() || null,
+        account_type: s.accountType?.trim() || null,
+        account_number: s.accountNumber?.trim() || null,
+        holder_name: s.holderName?.trim() || null,
+        holder_rut: s.holderRut?.trim() || null,
+        transfer_email: s.transferEmail?.trim() || null,
+        mercadopago_enabled: Boolean(s.mercadopagoEnabled),
+      })
+      .eq('id', true)
+      .select('*')
+      .single()
+  );
+  return toPaymentSettings(row);
+}
+
+/** Llama a la Edge Function "payments" y devuelve su respuesta o un ApiError. */
+async function paymentsFn(body) {
+  const { data, error } = await supabase.functions.invoke('payments', { body });
+  if (error) {
+    let message = 'No se pudo conectar con el sistema de pagos';
+    try {
+      message = (await error.context?.json())?.error || message;
+    } catch {
+      /* respuesta sin JSON */
+    }
+    throw new ApiError(message);
+  }
+  return data;
+}
+
+/**
+ * Inicia el pago con Mercado Pago. mode: 'due' (abono o lo que corresponde) o
+ * 'all' (todo el saldo). Devuelve { url } para redirigir al checkout.
+ */
+export async function payWithMercadoPago(orderId, mode = 'due') {
+  return paymentsFn({ op: 'checkout', orderId, mode });
+}
+
+/** Al volver de Mercado Pago: revisa el pago y lo registra si está aprobado. */
+export async function confirmMercadoPago(paymentId) {
+  return paymentsFn({ op: 'confirm', paymentId: String(paymentId) });
+}
+
+/** El cliente avisa que hizo la transferencia (le llega un correo al admin). */
+export async function reportTransfer(orderId) {
+  return unwrap(await supabase.rpc('report_transfer', { p_order_id: orderId }));
 }
 
 // ---------- imágenes ----------

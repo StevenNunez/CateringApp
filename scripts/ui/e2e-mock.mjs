@@ -1,7 +1,7 @@
 /**
  * Prueba de la interfaz completa en modo demo (sin Supabase), contra `npm run dev:mock`.
  * Recorre: visitante → login → elegir menú → personas, extras y pago → pedido
- * → seguimiento → admin (estado, pago y menús).
+ * → pago (Mercado Pago simulado y transferencia) → admin (estado, pagos y menús).
  *
  *   npm run dev:mock            (terminal 1)
  *   npm run test:ui:mock        (terminal 2)
@@ -128,11 +128,21 @@ await run('Escritorio', { viewport: { width: 1366, height: 850 } }, [
     await card.getByText(money(DEPOSIT)).first().waitFor();
     await p.locator('[aria-label="Abrir tu pedido"]').first().waitFor();
   }],
+  ['el cliente paga el abono con Mercado Pago (simulado) y avisa la transferencia del saldo', async (p) => {
+    const card = p.locator('[aria-label^="Pedido #"]').first();
+    await card.getByRole('button', { name: `Pagar ${money(DEPOSIT)} con Mercado Pago` }).click();
+    await p.getByText(`Pago de ${money(DEPOSIT)} aprobado`).first().waitFor();
+    await card.getByText('Abono pagado: saldo el día de la entrega').waitFor();
+    await card.getByRole('button', { name: 'Pagar por transferencia' }).click();
+    await card.locator('[aria-label="Datos para transferir"]').getByText('Banco Demo').waitFor();
+    await card.getByRole('button', { name: 'Ya transferí' }).click();
+    await card.getByText('Avisaste tu transferencia').waitFor();
+  }],
   ['cerrar sesión vuelve al inicio', async (p) => {
     await p.getByRole('button', { name: 'Cerrar sesión' }).first().click();
     await p.waitForURL(`${B}/`);
   }],
-  ['el admin confirma el pedido y registra el abono', async (p) => {
+  ['el admin confirma el pedido, ve la transferencia informada y registra el pago total', async (p) => {
     await p.goto(`${B}/login`);
     await login(p, 'admin-demo@cateringapp.test');
     await p.waitForURL(/\/admin$/);
@@ -140,8 +150,16 @@ await run('Escritorio', { viewport: { width: 1366, height: 850 } }, [
     await p.getByRole('button', { name: /Ver pedidos/ }).click();
     await p.locator('select[aria-label^="Actualizar estado del pedido"]').first().selectOption('Confirmed');
     await p.getByText('Estado actualizado a Confirmado').first().waitFor();
-    await p.getByRole('button', { name: `Registrar abono (${money(DEPOSIT)})` }).click();
-    await p.getByText(`Pago registrado: ${money(DEPOSIT)}`).first().waitFor();
+    await p.getByText('Transferencia informada').first().waitFor();
+    await p.getByRole('button', { name: 'Registrar pago total' }).click();
+    await p.getByText(`Pago registrado: ${money(TOTAL)}`).first().waitFor();
+  }],
+  ['el admin guarda los datos bancarios en Pagos', async (p) => {
+    await p.getByRole('button', { name: 'Ver datos de pago' }).click();
+    const form = p.locator('form[aria-label="Datos de pago"]');
+    await form.getByLabel('Banco').fill('Banco Estado');
+    await form.getByRole('button', { name: 'Guardar datos de pago' }).click();
+    await p.getByText('Datos de pago guardados').first().waitFor();
   }],
   ['el admin crea un menú y su precio sale de los productos', async (p) => {
     await p.getByRole('button', { name: 'Ver menús' }).click();
@@ -156,7 +174,7 @@ await run('Escritorio', { viewport: { width: 1366, height: 850 } }, [
     await p.getByText('Menú creado').first().waitFor();
     await p.locator('[aria-label="Menú Coffee de prueba"]').waitFor();
   }],
-  ['el cliente ve su pedido confirmado con el abono pagado y el menú nuevo', async (p) => {
+  ['el cliente ve su pedido confirmado y pagado, y el menú nuevo', async (p) => {
     await p.getByRole('button', { name: 'Cerrar sesión' }).first().click();
     await p.waitForURL(`${B}/`);
     await p.goto(`${B}/login`);
@@ -164,7 +182,7 @@ await run('Escritorio', { viewport: { width: 1366, height: 850 } }, [
     await p.waitForURL(`${B}/`);
     await p.goto(`${B}/orders`);
     await p.locator('[aria-label="Estado: Confirmado"]').first().waitFor();
-    await p.getByText('Abono pagado: saldo el día de la entrega').first().waitFor();
+    await p.getByText('Pagado', { exact: true }).first().waitFor();
     await p.goto(`${B}/products`);
     await p.getByRole('button', { name: 'Coffee break', exact: true }).click();
     await p.locator('[aria-label="Menú Coffee de prueba"]').waitFor();

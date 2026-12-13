@@ -5,7 +5,7 @@
 import { db, save, delay, currentUser } from './store';
 import { DELIVERY_SLOTS, MAX_ORDERS_PER_SLOT, MIN_LEAD_MINUTES } from '../shared/rules';
 import { nowInBusinessTz, slotToMinutes, isValidDateString } from '../shared/rules';
-import { menuPricePerPerson, dueNow } from '../shared/pricing';
+import { menuPricePerPerson, dueNow, amountDue } from '../shared/pricing';
 
 export class ApiError extends Error {
   constructor(message, code) {
@@ -172,6 +172,7 @@ export async function placeOrder({ menuId, peopleCount, eventDate, deliveryTime,
     extras: extraLines,
     paymentPlan,
     amountPaid: 0,
+    transferReportedAt: null,
     status: 'Pending',
     createdAt: now,
     updatedAt: now,
@@ -202,9 +203,74 @@ export async function updateOrderPayment(id, amountPaid) {
   const o = db().orders.find((x) => x.id === id);
   if (!o) throw new ApiError('Pedido no encontrado');
   if (!Number.isInteger(amountPaid) || amountPaid < 0 || amountPaid > o.total) throw new ApiError('Monto pagado inválido');
-  Object.assign(o, touch({ amountPaid }));
+  Object.assign(o, touch({ amountPaid, transferReportedAt: amountPaid > o.amountPaid ? null : o.transferReportedAt }));
   save();
   return clone(o);
+}
+
+// ---------- pagos ----------
+const DEMO_PAYMENT_SETTINGS = {
+  bankName: 'Banco Demo',
+  accountType: 'Cuenta corriente',
+  accountNumber: '00-000-00000-0',
+  holderName: 'Catering Demo SpA',
+  holderRut: '11.111.111-1',
+  transferEmail: 'pagos@cateringapp.test',
+  mercadopagoEnabled: true,
+};
+const paymentSettings = () => (db().paymentSettings ||= { ...DEMO_PAYMENT_SETTINGS });
+
+export async function getPaymentSettings() {
+  await delay();
+  requireUser();
+  return clone(paymentSettings());
+}
+export async function savePaymentSettings(s) {
+  await delay();
+  requireAdmin();
+  const trim = (v) => (v || '').trim();
+  db().paymentSettings = {
+    bankName: trim(s.bankName),
+    accountType: trim(s.accountType),
+    accountNumber: trim(s.accountNumber),
+    holderName: trim(s.holderName),
+    holderRut: trim(s.holderRut),
+    transferEmail: trim(s.transferEmail),
+    mercadopagoEnabled: Boolean(s.mercadopagoEnabled),
+  };
+  save();
+  return clone(db().paymentSettings);
+}
+function ownOrder(orderId) {
+  const u = requireUser();
+  const o = db().orders.find((x) => x.id === orderId);
+  if (!o || o.userId !== u.uid) throw new ApiError('Pedido no encontrado');
+  if (o.status === 'Cancelled') throw new ApiError('Este pedido está cancelado');
+  if (o.amountPaid >= o.total) throw new ApiError('Este pedido ya está pagado');
+  return o;
+}
+/** Demo: no hay Mercado Pago de verdad; el pago se aprueba al instante. */
+export async function payWithMercadoPago(orderId, mode = 'due') {
+  await delay(600);
+  if (!['due', 'all'].includes(mode)) throw new ApiError('Monto a pagar inválido');
+  if (!paymentSettings().mercadopagoEnabled) throw new ApiError('El pago con Mercado Pago no está disponible');
+  const o = ownOrder(orderId);
+  const amount = amountDue(o, mode);
+  Object.assign(o, touch({ amountPaid: Math.min(o.total, o.amountPaid + amount), transferReportedAt: null }));
+  save();
+  return { simulated: true, amount };
+}
+export async function confirmMercadoPago() {
+  await delay();
+  return { status: 'approved', recorded: false };
+}
+export async function reportTransfer(orderId) {
+  await delay();
+  const o = ownOrder(orderId);
+  const now = new Date().toISOString();
+  Object.assign(o, touch({ transferReportedAt: now }));
+  save();
+  return now;
 }
 
 // ---------- imágenes ----------

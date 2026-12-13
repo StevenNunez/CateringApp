@@ -22,6 +22,7 @@ import { CATEGORIES, categoryLabel } from '../constants/categories';
 import { ORDER_STATUSES, getStatusText, getStatusColor } from '../constants/orderStatus';
 import ProductImage from './ProductImage';
 import MenusAdmin from './MenusAdmin';
+import PaymentSettingsAdmin from './PaymentSettingsAdmin';
 import MenuItemsList from './MenuItemsList';
 import { serviceLabel, paymentSummary, DEPOSIT_PERCENT } from '../shared/pricing';
 
@@ -42,6 +43,11 @@ function PaymentControls({ order, onSave }) {
   return (
     <div className="rounded-lg border border-secondary p-3 text-sm space-y-2" aria-label={`Pagos del pedido ${orderCode(order.id)}`}>
       <p className="font-semibold">{p.label}</p>
+      {order.transferReportedAt && (
+        <p className="text-blue-700 font-semibold" role="status">
+          El cliente avisó una transferencia el {new Date(order.transferReportedAt).toLocaleString('es-CL')}. Revisa tu cuenta y registra el pago.
+        </p>
+      )}
       <p className="text-muted">
         {order.paymentPlan === 'full' ? 'Eligió pagar el total.' : `Eligió abono del ${DEPOSIT_PERCENT}%.`} Pagado{' '}
         {formatPrice(p.paid)} de {formatPrice(p.total)} · saldo {formatPrice(p.balance)}
@@ -337,6 +343,17 @@ function AdminDashboard() {
           aria-label="Ver menús"
         >
           Menús
+        </button>
+        <button
+          onClick={() => setActiveTab('payments')}
+          className={`px-6 py-3 rounded-lg font-medium transition-all duration-300 shadow-md ${
+            activeTab === 'payments'
+              ? 'bg-primary text-foreground dark:bg-dark-primary dark:text-dark-foreground'
+              : 'bg-secondary text-foreground dark:bg-dark-secondary dark:text-dark-foreground hover:bg-primary/80 dark:hover:bg-dark-primary/80'
+          }`}
+          aria-label="Ver datos de pago"
+        >
+          Pagos
         </button>
         <button
           onClick={() => setActiveTab('orders')}
@@ -668,7 +685,12 @@ function AdminDashboard() {
                         <td className="p-3">{order.menuName || '—'}</td>
                         <td className="p-3">{order.peopleCount || 'N/A'}</td>
                         <td className="p-3">{formatPrice(order.total)}</td>
-                        <td className="p-3 text-sm">{paymentSummary(order).label}</td>
+                        <td className="p-3 text-sm">
+                          {paymentSummary(order).label}
+                          {order.transferReportedAt && (
+                            <span className="block mt-1 text-xs font-semibold text-blue-700">Transferencia informada</span>
+                          )}
+                        </td>
                         <td className="p-3">
                           <span
                             className={`px-2 py-1 text-xs font-medium text-white rounded-full ${getStatusColor(
@@ -848,7 +870,12 @@ function AdminDashboard() {
                         <td className="p-3">{order.menuName || '—'}</td>
                         <td className="p-3">{order.peopleCount || 'N/A'}</td>
                         <td className="p-3">{formatPrice(order.total)}</td>
-                        <td className="p-3 text-sm">{paymentSummary(order).label}</td>
+                        <td className="p-3 text-sm">
+                          {paymentSummary(order).label}
+                          {order.transferReportedAt && (
+                            <span className="block mt-1 text-xs font-semibold text-blue-700">Transferencia informada</span>
+                          )}
+                        </td>
                         <td className="p-3">
                           <span
                             className={`px-2 py-1 text-xs font-medium text-white rounded-full ${getStatusColor(
@@ -949,6 +976,8 @@ function AdminDashboard() {
       )}
 
       {activeTab === 'menus' && <MenusAdmin products={products} />}
+
+      {activeTab === 'payments' && <PaymentSettingsAdmin />}
 
       {showDeleteConfirm && (
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">

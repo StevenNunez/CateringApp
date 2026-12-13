@@ -46,3 +46,17 @@ export function paymentSummary(order) {
   }
   return { total, paid, deposit, balance, state, label };
 }
+
+/**
+ * Monto a cobrar en línea. 'due': lo que falta del abono (o el saldo, si ya se
+ * pagó el abono o eligió pago total). 'all': todo el saldo. Igual que
+ * order_amount_due() en supabase/schema.sql.
+ */
+export function amountDue(order, mode = 'due') {
+  const total = order.total || 0;
+  const paid = order.amountPaid || 0;
+  if (total - paid <= 0) return 0;
+  const deposit = depositAmount(total);
+  if (mode === 'due' && order.paymentPlan !== 'full' && paid < deposit) return deposit - paid;
+  return total - paid;
+}

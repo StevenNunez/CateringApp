@@ -293,3 +293,68 @@ test('correos: avisos de bienvenida, pedido nuevo, cambio de estado y pago', asy
     assert.equal(c.headers['x-notify-secret'], secret);
   }
 });
+
+/** Como la Edge Function (clave de servicio). */
+async function asService(text, params) {
+  const c = await pool.connect();
+  try {
+    await c.query('begin');
+    await c.query(`select set_config('role', 'service_role', true)`);
+    const r = await c.query(text, params);
+    await c.query('commit');
+    return r.rows;
+  } catch (e) {
+    await c.query('rollback').catch(() => {});
+    throw e;
+  } finally {
+    c.release();
+  }
+}
+
+test('pagos: datos bancarios, Mercado Pago (monto, una vez por pago, tope) y aviso de transferencia', async () => {
+  // datos de pago: el cliente los lee, solo el admin los cambia, el visitante no los ve
+  await denied(rows(null, 'select * from payment_settings'));
+  assert.equal((await rows(ana, `update payment_settings set bank_name = 'X' returning id`)).length, 0);
+  await rows(jefa, `update payment_settings set bank_name = 'Banco Uno', account_number = '123', holder_name = 'Catering SpA'`);
+  assert.equal((await rows(ana, 'select bank_name from payment_settings'))[0].bank_name, 'Banco Uno');
+
+  // el navegador nunca registra pagos ni prepara cobros
+  const r = await placeOrder(ana, { date: futureDate(50), slot: '10:00' });
+  await denied(rows(ana, `select record_online_payment($1, 'mercadopago', '1', 1000)`, [r.id]));
+  await denied(rows(ana, `select prepare_online_payment($1, $2, 'due')`, [r.id, ana]));
+
+  const prep = (uid, mode = 'due') => asService('select prepare_online_payment($1, $2, $3) as p', [r.id, uid, mode]).then((x) => x[0].p);
+  const record = (ext, amount) =>
+    asService(`select record_online_payment($1, 'mercadopago', $2, $3) as p`, [r.id, ext, amount]).then((x) => x[0].p);
+
+  await assert.rejects(prep(ana), /Mercado Pago no está disponible/);
+  await rows(jefa, 'update payment_settings set mercadopago_enabled = true');
+  await assert.rejects(prep(beto), /Pedido no encontrado/);
+  await assert.rejects(prep(ana, 'mucho'), /Monto a pagar inválido/);
+  const deposit = Math.ceil(r.total / 2);
+  assert.equal((await prep(ana)).amount, deposit);
+  assert.equal((await prep(ana, 'all')).amount, r.total);
+
+  assert.deepEqual(await record('mp-1', deposit), { recorded: true, amountPaid: deposit });
+  assert.deepEqual(await record('mp-1', deposit), { recorded: false, amountPaid: deposit }); // aviso repetido
+  assert.equal((await prep(ana)).amount, r.total - deposit); // ahora toca el saldo
+
+  // el cliente ve sus pagos; otro cliente no
+  assert.equal((await rows(ana, 'select amount from payments where order_id = $1', [r.id]))[0].amount, deposit);
+  assert.equal((await rows(beto, 'select * from payments where order_id = $1', [r.id])).length, 0);
+
+  // aviso de transferencia: solo el dueño; avisa al admin; se limpia al registrar el pago
+  await admin.query('delete from net.calls');
+  await assert.rejects(rows(beto, 'select report_transfer($1)', [r.id]), /Pedido no encontrado/);
+  await rows(ana, 'select report_transfer($1)', [r.id]);
+  const [o1] = await rows(jefa, 'select transfer_reported_at from orders where id = $1', [r.id]);
+  assert.ok(o1.transfer_reported_at);
+  const kinds = (await admin.query('select body from net.calls order by id')).rows.map((c) => c.body.kind);
+  assert.deepEqual(kinds, ['transfer_reported']);
+
+  assert.deepEqual(await record('mp-2', r.total), { recorded: true, amountPaid: r.total }); // tope en el total
+  const [o2] = await rows(ana, 'select amount_paid, transfer_reported_at from orders where id = $1', [r.id]);
+  assert.deepEqual(o2, { amount_paid: r.total, transfer_reported_at: null });
+  await assert.rejects(prep(ana), /ya está pagado/);
+  await assert.rejects(rows(ana, 'select report_transfer($1)', [r.id]), /ya está pagado/);
+});

@@ -71,13 +71,17 @@ begin
     if new.amount_paid > old.amount_paid then
       perform public.notify_event('payment', new.id::text || ':' || new.amount_paid);
     end if;
+    if new.transfer_reported_at is not null and new.transfer_reported_at is distinct from old.transfer_reported_at then
+      perform public.notify_event('transfer_reported',
+        new.id::text || ':' || extract(epoch from new.transfer_reported_at)::bigint);
+    end if;
   end if;
   return new;
 end $$;
 
 drop trigger if exists orders_notify on public.orders;
 create trigger orders_notify
-  after insert or update of status, amount_paid on public.orders
+  after insert or update of status, amount_paid, transfer_reported_at on public.orders
   for each row execute function public.on_order_notify();
 
 create or replace function public.on_user_welcome()

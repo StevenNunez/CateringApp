@@ -1,6 +1,6 @@
 # CateringApp
 
-App web para pedidos de catering. Los clientes navegan el menú, arman su carrito, agendan el evento (fecha, hora, dirección y personas) y siguen el estado del pedido. Los administradores gestionan productos y pedidos desde un panel con calendario.
+App web para pedidos de catering. Los clientes eligen un menú por servicio (desayuno, almuerzo, cena…), indican personas, extras, fecha, hora y dirección, pagan el abono del 50% (o el total) con Mercado Pago o transferencia, y siguen el estado del pedido. Los administradores gestionan productos, menús, pagos y pedidos desde un panel con calendario.
 
 **Stack:** React 18, Vite, Tailwind y React Router, con **Supabase** (Auth, Postgres con RLS, funciones SQL y Storage). Se publica en **Vercel**.
 
@@ -81,3 +81,7 @@ Agrega el correo a la lista `admin_emails` en `public.app_settings` (ver `docs/S
 ## Correos
 
 Los correos de la cuenta los envía Supabase Auth con el SMTP configurado en el panel. Los de la app (bienvenida, pedido recibido, aviso al admin y cambios de estado) los envía la Edge Function `notify`. La configuración está en `docs/SUPABASE.md`, paso 5.
+
+## Pagos
+
+Mercado Pago (Checkout Pro, Edge Function `payments`) y transferencia bancaria con los datos que el admin carga en **Panel → Pagos**. La configuración está en `docs/SUPABASE.md`, paso 6.

@@ -178,4 +178,21 @@ test('flujo completo de la app con supabase-js', async (t) => {
     assert.equal(o.status, 'Confirmed');
     assert.equal(o.amountPaid, total / 2);
   });
+
+  await t.test('pagos: el admin carga los datos bancarios; el cliente los ve y avisa su transferencia', async () => {
+    actAs(cliente);
+    await assert.rejects(api.savePaymentSettings({ bankName: 'X', mercadopagoEnabled: true }), /permiso|registro/);
+    actAs(jefa);
+    const saved = await api.savePaymentSettings({
+      bankName: ' Banco Uno ', accountType: 'Cuenta corriente', accountNumber: '123', holderName: 'Catering SpA',
+      holderRut: '76.000.000-0', transferEmail: 'pagos@test.cl', mercadopagoEnabled: true,
+    });
+    assert.equal(saved.bankName, 'Banco Uno');
+    actAs(cliente);
+    const s = await api.getPaymentSettings();
+    assert.deepEqual([s.bankName, s.accountNumber, s.mercadopagoEnabled], ['Banco Uno', '123', true]);
+    await api.reportTransfer(orderId);
+    const [o] = await api.listOrders();
+    assert.ok(o.transferReportedAt);
+  });
 });

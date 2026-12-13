@@ -392,3 +392,164 @@ drop policy if exists "admin cambia estado" on public.orders;
 -- El admin cambia el estado y registra los pagos (columnas permitidas arriba).
 create policy "admin cambia estado" on public.orders for update to authenticated
   using (public.is_admin()) with check (public.is_admin());
+
+-- =====================================================================
+-- Pagos en línea (Mercado Pago) y por transferencia bancaria
+-- =====================================================================
+-- El cliente avisa que transfirió; el admin lo confirma registrando el pago.
+alter table public.orders add column if not exists transfer_reported_at timestamptz;
+
+-- Datos de pago que el admin carga desde el panel (una sola fila). Los datos
+-- bancarios los ven los clientes con sesión para poder transferir.
+create table if not exists public.payment_settings (
+  id boolean primary key default true check (id),
+  bank_name text,
+  account_type text,
+  account_number text,
+  holder_name text,
+  holder_rut text,
+  transfer_email text,
+  mercadopago_enabled boolean not null default false,
+  updated_at timestamptz not null default now()
+);
+insert into public.payment_settings (id) values (true) on conflict do nothing;
+
+drop trigger if exists payment_settings_touch on public.payment_settings;
+create trigger payment_settings_touch before update on public.payment_settings
+  for each row execute function public.touch_updated_at();
+
+-- Pagos recibidos en línea. (provider, external_id) único: el mismo pago de
+-- Mercado Pago nunca se suma dos veces aunque llegue el aviso repetido.
+create table if not exists public.payments (
+  id uuid primary key default gen_random_uuid(),
+  order_id uuid not null references public.orders (id) on delete cascade,
+  provider text not null check (provider in ('mercadopago')),
+  external_id text not null,
+  amount integer not null check (amount > 0),
+  created_at timestamptz not null default now(),
+  unique (provider, external_id)
+);
+create index if not exists payments_order_id_idx on public.payments (order_id);
+
+-- Monto a cobrar: 'due' = lo que falta del abono (o el saldo si ya está el
+-- abono o eligió pago total); 'all' = todo el saldo. Igual que amountDue() en
+-- src/shared/pricing.js.
+create or replace function public.order_amount_due(p_total int, p_paid int, p_plan text, p_mode text)
+returns int language sql immutable as $$
+  select case
+    when p_total - p_paid <= 0 then 0
+    when p_mode = 'due' and p_plan = 'deposit' and p_paid < ceil(p_total / 2.0)::int
+      then ceil(p_total / 2.0)::int - p_paid
+    else p_total - p_paid
+  end;
+$$;
+
+-- Llamada por la Edge Function "payments" (clave de servicio) antes de crear el
+-- cobro en Mercado Pago: valida dueño, estado y calcula el monto en la base.
+create or replace function public.prepare_online_payment(p_order_id uuid, p_user_id uuid, p_mode text)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare
+  o public.orders;
+  v_amount int;
+begin
+  if p_mode is null or p_mode not in ('due', 'all') then
+    raise exception 'Monto a pagar inválido';
+  end if;
+  if not coalesce((select mercadopago_enabled from public.payment_settings), false) then
+    raise exception 'El pago con Mercado Pago no está disponible';
+  end if;
+  select * into o from public.orders where id = p_order_id;
+  if o.id is null or o.user_id is distinct from p_user_id then
+    raise exception 'Pedido no encontrado';
+  end if;
+  if o.status = 'Cancelled' then
+    raise exception 'Este pedido está cancelado';
+  end if;
+  v_amount := public.order_amount_due(o.total, o.amount_paid, o.payment_plan, p_mode);
+  if v_amount <= 0 then
+    raise exception 'Este pedido ya está pagado';
+  end if;
+  return jsonb_build_object('orderId', o.id, 'amount', v_amount, 'email', o.user_email,
+    'name', o.user_name, 'menuName', o.menu_name, 'total', o.total, 'paid', o.amount_paid);
+end $$;
+
+-- Registra un pago aprobado por Mercado Pago (solo la Edge Function). Suma al
+-- pedido una sola vez por pago y nunca pasa del total.
+create or replace function public.record_online_payment(p_order_id uuid, p_provider text, p_external_id text, p_amount int)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare
+  v_id uuid;
+  v_paid int;
+begin
+  if p_amount is null or p_amount <= 0 then raise exception 'Monto inválido'; end if;
+  perform 1 from public.orders where id = p_order_id for update;
+  if not found then raise exception 'Pedido no encontrado'; end if;
+  insert into public.payments (order_id, provider, external_id, amount)
+    values (p_order_id, p_provider, p_external_id, p_amount)
+    on conflict (provider, external_id) do nothing
+    returning id into v_id;
+  if v_id is null then
+    select amount_paid into v_paid from public.orders where id = p_order_id;
+    return jsonb_build_object('recorded', false, 'amountPaid', v_paid);
+  end if;
+  update public.orders set amount_paid = least(total, amount_paid + p_amount)
+    where id = p_order_id returning amount_paid into v_paid;
+  return jsonb_build_object('recorded', true, 'amountPaid', v_paid);
+end $$;
+
+-- El cliente avisa que hizo una transferencia (le llega un correo al admin).
+create or replace function public.report_transfer(p_order_id uuid)
+returns timestamptz language plpgsql security definer set search_path = public as $$
+declare
+  o public.orders;
+begin
+  select * into o from public.orders where id = p_order_id for update;
+  if o.id is null or o.user_id is distinct from auth.uid() then
+    raise exception 'Pedido no encontrado';
+  end if;
+  if o.status = 'Cancelled' then raise exception 'Este pedido está cancelado'; end if;
+  if o.amount_paid >= o.total then raise exception 'Este pedido ya está pagado'; end if;
+  update public.orders set transfer_reported_at = now() where id = p_order_id;
+  return now();
+end $$;
+
+-- Al registrar un pago se limpia el aviso de transferencia (ya se revisó).
+create or replace function public.orders_payment_touch()
+returns trigger language plpgsql as $$
+begin
+  if new.amount_paid > old.amount_paid then
+    new.transfer_reported_at := null;
+  end if;
+  return new;
+end $$;
+drop trigger if exists orders_payment_touch on public.orders;
+create trigger orders_payment_touch before update of amount_paid on public.orders
+  for each row execute function public.orders_payment_touch();
+
+alter table public.payment_settings enable row level security;
+alter table public.payments enable row level security;
+revoke all on public.payment_settings, public.payments from anon, authenticated;
+grant select on public.payment_settings to authenticated;
+grant update (bank_name, account_type, account_number, holder_name, holder_rut, transfer_email, mercadopago_enabled)
+  on public.payment_settings to authenticated;
+grant select on public.payments to authenticated;
+
+drop policy if exists "datos de pago visibles" on public.payment_settings;
+create policy "datos de pago visibles" on public.payment_settings for select to authenticated using (true);
+drop policy if exists "admin edita datos de pago" on public.payment_settings;
+create policy "admin edita datos de pago" on public.payment_settings for update to authenticated
+  using (public.is_admin()) with check (public.is_admin());
+drop policy if exists "mis pagos o admin" on public.payments;
+create policy "mis pagos o admin" on public.payments for select to authenticated
+  using (public.is_admin() or exists (select 1 from public.orders o where o.id = order_id and o.user_id = auth.uid()));
+
+revoke all on function public.prepare_online_payment(uuid, uuid, text) from public, anon, authenticated;
+revoke all on function public.record_online_payment(uuid, text, text, int) from public, anon, authenticated;
+revoke all on function public.report_transfer(uuid) from public, anon;
+grant execute on function public.report_transfer(uuid) to authenticated;
+do $$ begin
+  if exists (select from pg_roles where rolname = 'service_role') then
+    grant execute on function public.prepare_online_payment(uuid, uuid, text) to service_role;
+    grant execute on function public.record_online_payment(uuid, text, text, int) to service_role;
+  end if;
+end $$;
