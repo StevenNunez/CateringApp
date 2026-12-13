@@ -1,6 +1,7 @@
 /**
- * Prueba de la interfaz completa SIN AWS, contra `npm run dev:mock`.
- * Recorre: visitante → login → carrito → pedido → seguimiento → admin.
+ * Prueba de la interfaz completa en modo demo (sin Supabase), contra `npm run dev:mock`.
+ * Recorre: visitante → login → elegir menú → personas, extras y pago → pedido
+ * → seguimiento → admin (estado, pago y menús).
  *
  *   npm run dev:mock            (terminal 1)
  *   npm run test:ui:mock        (terminal 2)
@@ -52,22 +53,29 @@ const eventDate = (() => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 })();
 
+const money = (n) => '$' + n.toLocaleString('es-CL');
+// Almuerzo Peruano: Papa a la Huancaína 3.000 + Arroz con Pollo 8.000 + Chicha Morada 3.000.
+const PER_PERSON = 14000;
+const TOTAL = PER_PERSON * 25 + 5000 * 2; // 25 personas + 2 cocacolas de extra
+const DEPOSIT = TOTAL / 2;
+
 await run('Escritorio', { viewport: { width: 1366, height: 850 } }, [
-  ['un visitante ve la portada con productos', async (p) => {
+  ['un visitante ve la portada con menús', async (p) => {
     await p.goto(B);
-    await p.locator('[aria-label^="Producto "]').first().waitFor();
+    await p.locator('[aria-label^="Menú "]').first().waitFor();
   }],
-  ['el menú es público, en español y con buscador', async (p) => {
+  ['los menús son públicos, por servicio y con su precio por persona', async (p) => {
     await p.goto(`${B}/products`);
-    await p.getByRole('button', { name: 'Filtrar por categoría Almuerzo' }).waitFor();
-    await p.fill('input[type=search]', 'ceviche');
-    await p.getByText('1 de 14 productos').waitFor();
-    await p.fill('input[type=search]', '');
+    await p.getByRole('button', { name: 'Desayuno', exact: true }).click();
+    await p.locator('[aria-label="Menú Desayuno Criollo"]').waitFor();
+    if (await p.locator('[aria-label="Menú Almuerzo Peruano"]').count()) throw new Error('el filtro no oculta los almuerzos');
+    await p.getByRole('button', { name: 'Todos', exact: true }).click();
+    await p.locator('[aria-label="Menú Almuerzo Peruano"]').getByText(money(PER_PERSON)).waitFor();
   }],
-  ['"Añadir" sin sesión lleva al login con el motivo', async (p) => {
-    await p.locator('button[aria-label^="Añadir "]').first().click();
+  ['elegir un menú sin sesión lleva al login con el motivo', async (p) => {
+    await p.getByRole('button', { name: 'Elegir el menú Almuerzo Peruano' }).click();
     await p.waitForURL(/\/login$/);
-    await p.getByText('Inicia sesión para añadir productos a tu carrito').waitFor();
+    await p.getByText('Inicia sesión para armar tu pedido').waitFor();
   }],
   ['contraseña incorrecta muestra un error claro', async (p) => {
     await p.fill('#email', 'demo@cateringapp.test');
@@ -75,39 +83,56 @@ await run('Escritorio', { viewport: { width: 1366, height: 850 } }, [
     await p.getByRole('button', { name: 'Iniciar Sesión' }).click();
     await p.getByText('Correo o contraseña incorrectos').first().waitFor();
   }],
-  ['tras el login vuelve al menú', async (p) => {
+  ['tras el login vuelve a los menús', async (p) => {
     await login(p, 'demo@cateringapp.test');
     await p.waitForURL(`${B}/products`);
   }],
-  ['añadir muestra aviso con acceso al carrito y suma en el ícono', async (p) => {
-    await p.locator('button[aria-label^="Añadir "]').nth(0).click();
-    await p.getByText('añadido al carrito').first().waitFor();
-    await p.locator('button[aria-label^="Añadir "]').nth(1).click();
-    await p.locator('[aria-label="Abrir carrito con 2 ítems"]').first().waitFor();
-    await p.getByRole('button', { name: 'Ver carrito' }).first().click();
-    await p.getByRole('heading', { name: 'Tu Carrito' }).waitFor();
+  ['elegir un menú abre el pedido con el mínimo de personas', async (p) => {
+    await p.getByRole('button', { name: 'Elegir el menú Almuerzo Peruano' }).click();
+    await p.getByRole('heading', { name: 'Tu pedido' }).waitFor();
+    if ((await p.inputValue('#peopleCount')) !== '10') throw new Error('no propone el mínimo de 10 personas');
+    await p.locator('[aria-label="Abrir tu pedido (1 menú elegido)"]').first().waitFor();
   }],
-  ['pedir sin completar datos marca los campos, sin enviar', async (p) => {
-    await p.getByRole('button', { name: 'Realizar pedido' }).click();
-    await p.getByText('Completa los datos del evento').first().waitFor();
+  ['menos personas que el mínimo se avisa', async (p) => {
+    await p.fill('#peopleCount', '5');
+    await p.getByText('Este menú es para 10 personas o más.').first().waitFor();
+  }],
+  ['personas y extras recalculan total y abono del 50%', async (p) => {
+    await p.fill('#peopleCount', '25');
+    await p.getByRole('button', { name: /Agregar extras/ }).click();
+    const plus = p.getByRole('button', { name: 'Agregar una unidad de cocacola' });
+    await plus.click();
+    await plus.click();
+    await p.getByText(money(TOTAL), { exact: true }).first().waitFor();
+    await p.getByText(`${money(DEPOSIT)} para reservar`).waitFor();
+    if (await p.getByRole('button', { name: 'Agregar una unidad de Arroz con Pollo' }).count())
+      throw new Error('ofrece como extra un producto que ya viene en el menú');
+  }],
+  ['pedir sin fecha ni dirección marca los campos, sin enviar', async (p) => {
+    await p.getByRole('button', { name: 'Confirmar pedido' }).click();
+    await p.getByText('Completa los datos marcados en rojo').first().waitFor();
     await p.locator('#address.border-red-500').waitFor();
   }],
-  ['el pedido se crea y aparece con su avance', async (p) => {
+  ['el pedido se crea con menú, extras y pago pendiente', async (p) => {
     await p.fill('#eventDate', eventDate);
     await p.locator('#deliveryTime option:nth-child(2)').waitFor({ state: 'attached' });
     await p.selectOption('#deliveryTime', { index: 1 });
     await p.fill('#address', 'Av. Providencia 1234, Santiago');
-    await p.fill('#peopleCount', '25');
-    await p.getByRole('button', { name: 'Realizar pedido' }).click();
+    await p.getByRole('button', { name: 'Confirmar pedido' }).click();
     await p.waitForURL(/\/orders$/);
-    await p.locator('[aria-label="Estado: Pendiente"]').first().waitFor();
-    await p.locator('[aria-label="Abrir carrito con 0 ítems"]').first().waitFor();
+    const card = p.locator('[aria-label^="Pedido #"]').first();
+    await card.locator('[aria-label="Estado: Pendiente"]').waitFor();
+    await card.getByText('Almuerzo Peruano').waitFor();
+    await card.getByText('2 × cocacola').waitFor();
+    await card.getByText('Abono del 50% pendiente').waitFor();
+    await card.getByText(money(DEPOSIT)).first().waitFor();
+    await p.locator('[aria-label="Abrir tu pedido"]').first().waitFor();
   }],
   ['cerrar sesión vuelve al inicio', async (p) => {
     await p.getByRole('button', { name: 'Cerrar sesión' }).first().click();
     await p.waitForURL(`${B}/`);
   }],
-  ['el admin entra al panel, ve el pendiente y lo confirma', async (p) => {
+  ['el admin confirma el pedido y registra el abono', async (p) => {
     await p.goto(`${B}/login`);
     await login(p, 'admin-demo@cateringapp.test');
     await p.waitForURL(/\/admin$/);
@@ -115,8 +140,23 @@ await run('Escritorio', { viewport: { width: 1366, height: 850 } }, [
     await p.getByRole('button', { name: /Ver pedidos/ }).click();
     await p.locator('select[aria-label^="Actualizar estado del pedido"]').first().selectOption('Confirmed');
     await p.getByText('Estado actualizado a Confirmado').first().waitFor();
+    await p.getByRole('button', { name: `Registrar abono (${money(DEPOSIT)})` }).click();
+    await p.getByText(`Pago registrado: ${money(DEPOSIT)}`).first().waitFor();
   }],
-  ['el cliente ve su pedido confirmado', async (p) => {
+  ['el admin crea un menú y su precio sale de los productos', async (p) => {
+    await p.getByRole('button', { name: 'Ver menús' }).click();
+    const form = p.locator('form[aria-label="Formulario de menú"]');
+    await form.getByLabel('Nombre').fill('Coffee de prueba');
+    await form.getByLabel('Servicio').selectOption('CoffeeBreak');
+    await form.getByLabel('Producto para agregar al menú').selectOption({ label: 'Chicha Morada ($3.000)' });
+    await form.getByRole('button', { name: 'Agregar' }).click();
+    await form.getByLabel('Porciones de Chicha Morada por persona').fill('2');
+    await form.locator('strong', { hasText: money(6000) }).waitFor();
+    await form.getByRole('button', { name: 'Crear menú' }).click();
+    await p.getByText('Menú creado').first().waitFor();
+    await p.locator('[aria-label="Menú Coffee de prueba"]').waitFor();
+  }],
+  ['el cliente ve su pedido confirmado con el abono pagado y el menú nuevo', async (p) => {
     await p.getByRole('button', { name: 'Cerrar sesión' }).first().click();
     await p.waitForURL(`${B}/`);
     await p.goto(`${B}/login`);
@@ -124,13 +164,17 @@ await run('Escritorio', { viewport: { width: 1366, height: 850 } }, [
     await p.waitForURL(`${B}/`);
     await p.goto(`${B}/orders`);
     await p.locator('[aria-label="Estado: Confirmado"]').first().waitFor();
+    await p.getByText('Abono pagado: saldo el día de la entrega').first().waitFor();
+    await p.goto(`${B}/products`);
+    await p.getByRole('button', { name: 'Coffee break', exact: true }).click();
+    await p.locator('[aria-label="Menú Coffee de prueba"]').waitFor();
   }],
 ]);
 
 await run('Celular', { ...devices['iPhone 13'] }, [
-  ['el menú se ve sin desbordes horizontales', async (p) => {
+  ['los menús se ven sin desbordes horizontales', async (p) => {
     await p.goto(`${B}/products`);
-    await p.locator('[aria-label^="Producto "]').first().waitFor();
+    await p.locator('[aria-label^="Menú "]').first().waitFor();
     const overflow = await p.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     if (overflow > 1) throw new Error(`la página se desborda ${overflow}px a lo ancho`);
   }],

@@ -80,8 +80,19 @@ const futureDate = (days) => {
 async function product(name) {
   return (await admin.query('select * from products where name = $1 order by price, id limit 1', [name])).rows[0];
 }
-const placeOrder = (uid, date, slot = '12:00', address = 'Calle Demo 123', people = 10) =>
-  rows(uid, 'select place_order($1, $2, $3, $4) as r', [date, slot, address, people]).then((r) => r[0].r);
+async function menu(name) {
+  return (await admin.query('select * from menus where name = $1', [name])).rows[0];
+}
+/** Pedido por menú. extras: [[nombreProducto, cantidad], ...] */
+async function placeOrder(uid, { menuName = 'Almuerzo Peruano', people = 10, date, slot = '12:00', address = 'Calle Demo 123', extras = [], plan = 'deposit' } = {}) {
+  const m = await menu(menuName);
+  const ex = [];
+  for (const [n, q] of extras) ex.push({ productId: (await product(n)).id, quantity: q });
+  const r = await rows(uid, 'select place_menu_order($1, $2, $3, $4, $5, $6, $7) as r',
+    [m.id, people, date, slot, address, JSON.stringify(ex), plan]);
+  return r[0].r;
+}
+const stocks = async () => Object.fromEntries((await admin.query('select id, stock from products')).rows.map((r) => [r.id, r.stock]));
 
 
 test('al registrarse se crea el perfil con rol user y su nombre', async () => {
@@ -89,113 +100,136 @@ test('al registrarse se crea el perfil con rol user y su nombre', async () => {
   assert.deepEqual(p, { name: 'Ana', role: 'user' });
 });
 
-test('un visitante ve el catálogo pero no puede escribir ni ver pedidos', async () => {
+test('un visitante ve el catálogo y los menús, pero no puede escribir ni pedir', async () => {
   assert.equal((await rows(null, 'select count(*)::int as n from products'))[0].n, 14);
+  assert.equal((await rows(null, 'select count(*)::int as n from menus'))[0].n, 5);
+  assert.ok((await rows(null, 'select count(*)::int as n from menu_items'))[0].n >= 10);
   await denied(rows(null, `insert into products (name, price) values ('x', 1)`));
+  await denied(rows(null, `insert into menus (name) values ('x')`));
   await denied(rows(null, 'select * from orders'));
-  await denied(rows(null, 'select * from cart_items'));
-  await denied(rows(null, `select place_order(current_date + 5, '12:00', 'Calle 123', 5)`));
+  const m = await menu('Almuerzo Peruano');
+  await denied(rows(null, `select place_menu_order($1, 10, current_date + 5, '12:00', 'Calle 123')`, [m.id]));
 });
 
-test('un cliente no puede hacerse admin, ni tocar productos ni ver cupos', async () => {
+test('un cliente no puede hacerse admin, ni tocar productos o menús, ni ver cupos', async () => {
   await denied(rows(ana, `update profiles set role = 'admin' where id = $1`, [ana]));
   await denied(rows(ana, `insert into products (name, price) values ('x', 1)`));
+  await denied(rows(ana, `insert into menus (name) values ('x')`));
   const p = await product('Arroz Chaufa');
   const updated = await rows(ana, 'update products set price = 1 where id = $1 returning id', [p.id]);
   assert.equal(updated.length, 0, 'el update no debe afectar filas');
-  assert.equal((await product('Arroz Chaufa')).price, p.price);
+  const m = await menu('Almuerzo Fusión');
+  assert.equal((await rows(ana, 'update menus set min_people = 1 where id = $1 returning id', [m.id])).length, 0);
+  await denied(rows(ana, 'insert into menu_items (menu_id, product_id, portions) values ($1, $2, 1)', [m.id, p.id]));
   await denied(rows(ana, 'select * from slot_bookings'));
   // puede editar su nombre
   await rows(ana, `update profiles set name = 'Ana María' where id = $1`, [ana]);
 });
 
-test('el carrito es privado y no se puede crear a nombre de otro', async () => {
-  const p = await product('Chicha Morada');
-  await rows(ana, 'insert into cart_items (product_id, quantity) values ($1, 1)', [p.id]);
-  await denied(rows(ana, 'insert into cart_items (user_id, product_id, quantity) values ($1, $2, 1)', [beto, p.id]));
-  assert.equal((await rows(beto, 'select * from cart_items')).length, 0);
-  assert.equal((await rows(ana, 'select * from cart_items')).length, 1);
-  await rows(ana, 'delete from cart_items');
+test('menús: precio por persona desde los productos; los inactivos solo los ve el admin', async () => {
+  const m = await menu('Almuerzo Peruano');
+  const expected = (await product('Papa a la Huancaína')).price + (await product('Arroz con Pollo')).price + (await product('Chicha Morada')).price;
+  assert.equal((await rows(null, 'select menu_price_per_person($1) as v', [m.id]))[0].v, expected);
+  // porciones fraccionarias
+  await admin.query(`update menu_items set portions = 0.5 where menu_id = $1 and product_id = $2`, [m.id, (await product('Chicha Morada')).id]);
+  assert.equal((await rows(null, 'select menu_price_per_person($1) as v', [m.id]))[0].v, expected - 1500);
+  await admin.query(`update menu_items set portions = 1 where menu_id = $1`, [m.id]);
+  // el admin crea un menú inactivo
+  const [nuevo] = await rows(jefa, `insert into menus (name, service_type, active) values ('Coffee interno', 'CoffeeBreak', false) returning id`);
+  await rows(jefa, 'insert into menu_items (menu_id, product_id, portions) values ($1, $2, 2)', [nuevo.id, (await product('Chicha Morada')).id]);
+  assert.equal((await rows(ana, 'select * from menus where id = $1', [nuevo.id])).length, 0);
+  assert.equal((await rows(jefa, 'select * from menus where id = $1', [nuevo.id])).length, 1);
+  await assert.rejects(rows(ana, `select place_menu_order($1, 10, $2, '12:00', 'Calle 123')`, [nuevo.id, futureDate(30)]), /ya no está disponible/);
 });
 
-test('pedido: total desde la base, descuenta stock, ocupa cupo y vacía el carrito', async () => {
-  const p1 = await product('Ceviche Peruano');
-  const p2 = await product('Papa a la Huancaína');
-  await rows(ana, 'insert into cart_items (product_id, quantity) values ($1, 2), ($2, 3)', [p1.id, p2.id]);
+test('pedido por menú: total = menú × personas + extras; descuenta stock de extras y ocupa cupo', async () => {
+  const before = await stocks();
+  const m = await menu('Almuerzo Peruano');
+  const perPerson = (await rows(null, 'select menu_price_per_person($1) as v', [m.id]))[0].v;
+  const agua = await product('cocacola');
   const date = futureDate(20);
-  const r = await placeOrder(ana, date);
-  assert.equal(r.total, p1.price * 2 + p2.price * 3);
-  assert.equal(r.status, 'Pending');
-  assert.equal((await product('Ceviche Peruano')).stock, p1.stock - 2);
-  assert.equal((await product('Papa a la Huancaína')).stock, p2.stock - 3);
-  assert.equal((await rows(ana, 'select * from cart_items')).length, 0);
+  const r = await placeOrder(ana, { people: 25, date, extras: [['cocacola', 10], ['cocacola', 2], ['Chicha Morada', 5]] });
+  const extrasTotal = agua.price * 12 + (await product('Chicha Morada')).price * 5;
+  assert.equal(r.total, perPerson * 25 + extrasTotal);
+  assert.equal(r.dueNow, Math.ceil(r.total / 2));
+  assert.equal(r.paymentPlan, 'deposit');
+  const after = await stocks();
+  assert.equal(after[agua.id], before[agua.id] - 12, 'extras descuentan stock (cantidades sumadas)');
+  assert.equal(after[(await product('Arroz con Pollo')).id], before[(await product('Arroz con Pollo')).id], 'los platos del menú no');
   const [order] = await rows(ana, 'select * from orders where id = $1', [r.id]);
   assert.equal(order.user_name, 'Ana María');
-  assert.equal(order.items.length, 2);
+  assert.equal(order.menu_name, 'Almuerzo Peruano');
+  assert.equal(order.service_type, 'Lunch');
+  assert.equal(order.price_per_person, perPerson);
+  assert.equal(order.items.length, 3);
+  assert.equal(order.extras.length, 2);
+  assert.equal(order.amount_paid, 0);
+  // pago total por adelantado
+  const full = await placeOrder(ana, { people: 10, date, slot: '14:00', plan: 'full' });
+  assert.equal(full.dueNow, full.total);
   // otros no lo ven; el admin sí
   assert.equal((await rows(beto, 'select * from orders where id = $1', [r.id])).length, 0);
   assert.equal((await rows(jefa, 'select * from orders where id = $1', [r.id])).length, 1);
 });
 
-test('nadie crea pedidos directo; el cliente no cambia el estado; el admin sí', async () => {
+test('nadie crea pedidos directo; el cliente no cambia estado ni pagos; el admin sí', async () => {
   await denied(
     rows(ana, `insert into orders (user_id, event_date, delivery_time, address, people_count, items, total)
                values ($1, current_date + 3, '12:00', 'Calle 123', 1, '[]', 1)`, [ana])
   );
-  const [o] = await rows(ana, 'select id from orders limit 1');
-  const changed = await rows(ana, `update orders set status = 'Delivered' where id = $1 returning id`, [o.id]);
-  assert.equal(changed.length, 0);
+  const [o] = await rows(ana, 'select id, total from orders limit 1');
+  assert.equal((await rows(ana, `update orders set status = 'Delivered' where id = $1 returning id`, [o.id])).length, 0);
+  assert.equal((await rows(ana, `update orders set amount_paid = total where id = $1 returning id`, [o.id])).length, 0);
   await denied(rows(jefa, `update orders set total = 1 where id = $1`, [o.id]));
-  await rows(jefa, `update orders set status = 'Confirmed' where id = $1`, [o.id]);
-  assert.equal((await rows(ana, 'select status from orders where id = $1', [o.id]))[0].status, 'Confirmed');
+  await rows(jefa, `update orders set status = 'Confirmed', amount_paid = $2 where id = $1`, [o.id, Math.ceil(o.total / 2)]);
+  const [after] = await rows(ana, 'select status, amount_paid from orders where id = $1', [o.id]);
+  assert.deepEqual(after, { status: 'Confirmed', amount_paid: Math.ceil(o.total / 2) });
+  await assert.rejects(rows(jefa, `update orders set amount_paid = total + 1 where id = $1`, [o.id]), /amount_paid/);
 });
 
 test('validaciones del pedido', async () => {
   const date = futureDate(21);
-  await assert.rejects(placeOrder(beto, date), /carrito está vacío/);
-  const p = await product('Hamburguesa');
-  await rows(beto, 'insert into cart_items (product_id, quantity) values ($1, 1)', [p.id]);
-  await assert.rejects(placeOrder(beto, date, '11:00'), /Horario inválido/);
-  await assert.rejects(placeOrder(beto, date, '12:00', 'abc'), /Dirección inválida/);
-  await assert.rejects(placeOrder(beto, date, '12:00', 'Calle 123', 0), /personas inválido/);
-  await assert.rejects(placeOrder(beto, futureDate(-1)), /ya no está disponible/);
+  await assert.rejects(placeOrder(beto, { date, people: 9 }), /10 personas o más/);
+  await assert.rejects(placeOrder(beto, { date, people: 0 }), /personas inválido/);
+  await assert.rejects(placeOrder(beto, { date, slot: '11:00' }), /Horario inválido/);
+  await assert.rejects(placeOrder(beto, { date, address: 'abc' }), /Dirección inválida/);
+  await assert.rejects(placeOrder(beto, { date, plan: 'gratis' }), /Forma de pago inválida/);
+  await assert.rejects(placeOrder(beto, { date, extras: [['Hamburguesa', 0]] }), /Cantidad inválida/);
+  await assert.rejects(placeOrder(beto, { date: futureDate(-1) }), /ya no está disponible/);
+  const m = await menu('Almuerzo Peruano');
+  await assert.rejects(
+    rows(beto, `select place_menu_order($1, 10, $2, '12:00', 'Calle 123', $3)`,
+      [m.id, date, JSON.stringify([{ productId: '00000000-0000-0000-0000-000000000000', quantity: 1 }])]),
+    /extra ya no existe/);
   assert.deepEqual(await rows(beto, 'select available_times($1) as t', [futureDate(-1)]).then((r) => r[0].t), []);
-  assert.equal((await rows(beto, 'select * from cart_items')).length, 1, 'los errores no vacían el carrito');
+  assert.equal((await admin.query('select count(*)::int as n from slot_bookings where event_date = $1', [date])).rows[0].n, 0);
 });
 
-test('sin stock suficiente no cambia nada', async () => {
+test('sin stock suficiente de un extra no cambia nada', async () => {
   const p = await product('Pollo Crispy');
   await admin.query('update products set stock = 1 where id = $1', [p.id]);
-  await rows(beto, 'delete from cart_items');
-  await rows(beto, 'insert into cart_items (product_id, quantity) values ($1, 2)', [p.id]);
   const date = futureDate(22);
-  await assert.rejects(placeOrder(beto, date), /No hay stock suficiente de "Pollo Crispy"/);
+  await assert.rejects(placeOrder(beto, { date, extras: [['Pollo Crispy', 2]] }), /No hay stock suficiente de "Pollo Crispy"/);
   assert.equal((await product('Pollo Crispy')).stock, 1);
   assert.equal((await admin.query('select count(*)::int as n from slot_bookings where event_date = $1', [date])).rows[0].n, 0);
-  assert.equal((await rows(beto, 'select * from cart_items')).length, 1);
-  await rows(beto, 'delete from cart_items');
 });
 
 test('máximo 2 pedidos por horario', async () => {
   const date = futureDate(23);
-  const p = await product('Arroz con Pollo');
-  for (const uid of [ana, beto]) {
-    await rows(uid, 'insert into cart_items (product_id, quantity) values ($1, 1)', [p.id]);
-    await placeOrder(uid, date, '14:00');
-  }
+  for (const uid of [ana, beto]) await placeOrder(uid, { date, slot: '14:00' });
   const times = (await rows(ana, 'select available_times($1) as t', [date]))[0].t;
   assert.ok(!times.includes('14:00') && times.includes('12:00'));
-  await rows(ana, 'insert into cart_items (product_id, quantity) values ($1, 1)', [p.id]);
-  await assert.rejects(placeOrder(ana, date, '14:00'), /ya no está disponible/);
-  await rows(ana, 'delete from cart_items');
+  await assert.rejects(placeOrder(ana, { date, slot: '14:00' }), /ya no está disponible/);
 });
 
-test('concurrencia: dos pedidos por la última unidad, solo uno gana', async () => {
+test('concurrencia: dos pedidos por la última unidad de un extra, solo uno gana', async () => {
   const p = await product('Caldo de Gallina');
   await admin.query('update products set stock = 1 where id = $1', [p.id]);
-  for (const uid of [ana, beto]) await rows(uid, 'insert into cart_items (product_id, quantity) values ($1, 1)', [p.id]);
   const date = futureDate(24);
-  const results = await Promise.allSettled([placeOrder(ana, date, '16:00'), placeOrder(beto, date, '18:00')]);
+  const results = await Promise.allSettled([
+    placeOrder(ana, { date, slot: '16:00', extras: [['Caldo de Gallina', 1]] }),
+    placeOrder(beto, { date, slot: '18:00', extras: [['Caldo de Gallina', 1]] }),
+  ]);
   assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1);
   assert.equal((await product('Caldo de Gallina')).stock, 0);
 });
@@ -225,15 +259,12 @@ test('admin por lista: solo con el correo confirmado, y nadie lee los ajustes', 
   await denied(rows(ana, `select notify_event('welcome', 'x')`));
 });
 
-test('correos: avisos de bienvenida, pedido nuevo y cambio de estado', async () => {
+test('correos: avisos de bienvenida, pedido nuevo, cambio de estado y pago', async () => {
   const calls = async () => (await admin.query('select url, body, headers from net.calls order by id')).rows;
   await admin.query('delete from net.calls');
-  await admin.query('delete from cart_items');
   await admin.query(`delete from app_settings where key = 'notify_url'`);
   // sin notify_url configurada no se envía nada (y el pedido funciona igual)
-  const p = await product('Chicha Morada');
-  await rows(beto, 'insert into cart_items (product_id, quantity) values ($1, 1)', [p.id]);
-  await placeOrder(beto, futureDate(40), '16:00');
+  await placeOrder(beto, { date: futureDate(40), slot: '16:00' });
   assert.equal((await calls()).length, 0);
 
   await admin.query(`insert into app_settings (key, value) values ('notify_url', 'https://x.test/functions/v1/notify')`);
@@ -244,9 +275,10 @@ test('correos: avisos de bienvenida, pedido nuevo y cambio de estado', async () 
   await admin.query('update auth.users set email_confirmed_at = now() where id = $1', [nuevo]);
   await admin.query('update auth.users set email_confirmed_at = now() where id = $1', [nuevo]); // sin repetir
 
-  await rows(beto, 'insert into cart_items (product_id, quantity) values ($1, 1)', [p.id]);
-  const r = await placeOrder(beto, futureDate(41), '16:00');
+  const r = await placeOrder(beto, { date: futureDate(41), slot: '16:00' });
   await rows(jefa, `update orders set status = 'Confirmed' where id = $1`, [r.id]);
+  await rows(jefa, `update orders set amount_paid = 1000 where id = $1`, [r.id]);
+  await rows(jefa, `update orders set amount_paid = 500 where id = $1`, [r.id]); // corrección a la baja: sin aviso
   await rows(jefa, `update orders set address = address where id = $1`, [r.id]).catch(() => {}); // no es cambio de estado
 
   const got = await calls();
@@ -254,6 +286,7 @@ test('correos: avisos de bienvenida, pedido nuevo y cambio de estado', async () 
     { kind: 'welcome', ref: nuevo },
     { kind: 'order_created', ref: r.id },
     { kind: 'order_status', ref: `${r.id}:Confirmed` },
+    { kind: 'payment', ref: `${r.id}:1000` },
   ]);
   for (const c of got) {
     assert.equal(c.url, 'https://x.test/functions/v1/notify');

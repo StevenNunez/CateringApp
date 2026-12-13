@@ -26,7 +26,7 @@ npm run test:ui:mock    # en otra terminal: recorre la app en un navegador (13 p
 - `window.__mockReset()` en la consola reinicia los datos.
 - `?latency=0` en la URL quita la demora simulada.
 
-**Vercel:** `npm run build:vercel` compila la app real si existen las variables de Supabase; si no, compila el modo demostración, con un aviso visible en todas las páginas.
+**Vercel:** `npm run build:vercel` compila la app real en producción (rama `master`) si existen las variables de Supabase. Las vistas previas de las demás ramas, o un proyecto sin variables, se compilan en modo demo, con un aviso visible en todas las páginas. **Las pruebas se hacen en el demo**: sus pedidos quedan solo en el navegador y nunca tocan los datos reales.
 
 ## Pruebas
 
@@ -42,7 +42,7 @@ GitHub Actions (`.github/workflows/ci.yml`) corre las tres en cada push.
 
 ```
 supabase/
-  schema.sql             tablas, reglas RLS, place_order y available_times
+  schema.sql             tablas (productos, menús, pedidos), reglas RLS, place_menu_order y available_times
   storage.sql            bucket de imágenes y sus permisos
   seed.sql               catálogo inicial (14 productos)
   notifications.sql      avisos por correo (bienvenida, pedidos, cambios de estado)
@@ -53,9 +53,17 @@ src/
   api/auth.js            login, registro con verificación, sesión y rol
   mock/                  versiones simuladas de las dos anteriores (npm run dev:mock)
   shared/rules.js        horarios, cupos y anticipación (iguales a schema.sql)
+  shared/pricing.js      precio por persona, abono del 50% y estado de pago
+  utils/cart.js          pedido en armado (menú, personas y extras), guardado en el navegador
   components/ pages/     pantallas
 docs/SUPABASE.md         guía de puesta en marcha
 ```
+
+**Cómo se pide:**
+1. El cliente elige un **menú** (desayuno, almuerzo, cena, coffee break o cóctel). Cada menú trae productos con sus porciones por persona, y el precio por persona es la suma de precio × porciones.
+2. En su pedido indica las **personas** (con el mínimo del menú), la fecha, la hora y la dirección, y puede sumar **extras** (bebidas, jugos, agua o cualquier producto que el menú no trae).
+3. **Pago:** abono del 50% al reservar y el saldo el día de la entrega, o el total por adelantado. Por ahora el admin registra los pagos en el panel.
+4. El total lo recalcula la base (`place_menu_order`). El stock se descuenta solo de los extras: los platos del menú se cocinan por pedido.
 
 **Reglas del negocio:**
 - Horarios de entrega de 10:00 a 20:00, cada 2 horas.

@@ -3,11 +3,47 @@ import { useState, useEffect, useContext } from 'react';
 import { AuthContext } from '../contexts/AuthContext';
 import { toast } from 'react-toastify';
 import { useNavigate, Link } from 'react-router-dom';
-import { ShoppingBag, Calendar, Clock, MapPin, Users } from 'lucide-react';
+import { ShoppingBag, Calendar, Clock, MapPin, Users, Wallet } from 'lucide-react';
 import { listOrders, isAuthError } from '../api/backend';
 import ProductImage from '../components/ProductImage';
 import { formatPrice, formatLongDate, orderCode, sortByCreatedAtDesc } from '../utils/format';
 import OrderProgress from '../components/OrderProgress';
+import MenuItemsList from '../components/MenuItemsList';
+import { serviceLabel, paymentSummary, DEPOSIT_PERCENT } from '../shared/pricing';
+
+const PAYMENT_STYLE = {
+  paid: 'bg-green-50 border-green-200 text-green-800',
+  deposit: 'bg-blue-50 border-blue-200 text-blue-800',
+  partial: 'bg-amber-50 border-amber-200 text-amber-800',
+  unpaid: 'bg-amber-50 border-amber-200 text-amber-800',
+};
+
+/** Estado de pago de un pedido: abono, saldo o pagado. */
+export function PaymentBox({ order }) {
+  const p = paymentSummary(order);
+  const dueNow = order.paymentPlan === 'full' ? p.total : p.deposit;
+  return (
+    <div className={`rounded-lg border p-3 text-sm ${PAYMENT_STYLE[p.state]}`} aria-label="Pago">
+      <p className="flex items-center gap-2 font-semibold">
+        <Wallet className="w-4 h-4" /> {p.label}
+      </p>
+      <dl className="mt-1 grid grid-cols-2 gap-x-2">
+        <dt>Total</dt>
+        <dd className="text-right">{formatPrice(p.total)}</dd>
+        <dt>Pagado</dt>
+        <dd className="text-right">{formatPrice(p.paid)}</dd>
+        <dt className="font-semibold">Saldo</dt>
+        <dd className="text-right font-semibold">{formatPrice(p.balance)}</dd>
+      </dl>
+      {p.state === 'unpaid' && (
+        <p className="mt-2 text-xs">
+          Para reservar, {order.paymentPlan === 'full' ? 'el pago total' : `el abono del ${DEPOSIT_PERCENT}%`} es de{' '}
+          <strong>{formatPrice(dueNow)}</strong>. Te contactaremos para coordinarlo.
+        </p>
+      )}
+    </div>
+  );
+}
 
 function Orders() {
   const { user, loading: authLoading } = useContext(AuthContext);
@@ -101,14 +137,13 @@ function Orders() {
             No tienes pedidos
           </p>
           <p className="text-muted dark:text-dark-muted mb-6">
-            Explora nuestro menú y haz tu primer pedido.
+            Elige un menú y haz tu primer pedido.
           </p>
           <Link
             to="/products"
             className="px-6 py-3 bg-primary text-foreground dark:bg-dark-primary dark:text-dark-foreground rounded-lg hover:bg-primary/90 dark:hover:bg-dark-primary/90 transition-shadow duration-300 shadow-md"
-            aria-label="Ver menú de productos"
           >
-            Ver Menú
+            Ver menús
           </Link>
         </div>
       ) : (
@@ -142,39 +177,49 @@ function Orders() {
                   <Users className="w-5 h-5" />
                   {order.peopleCount ? `${order.peopleCount} personas` : '—'}
                 </p>
-                <p className="font-semibold text-foreground dark:text-dark-foreground">
-                  Total: {formatPrice(order.total)}
-                </p>
               </div>
-              <div>
-                <p className="font-medium mb-2">Productos:</p>
-                {Array.isArray(order.items) && order.items.length > 0 ? (
-                  <ul className="space-y-3">
-                    {order.items.map((item, itemIndex) => (
-                      <li
-                        key={item.id || itemIndex}
-                        className="flex items-center gap-3"
-                        aria-label={`Producto ${item.name || 'Sin nombre'}`}
-                      >
-                        <ProductImage
-                          src={item.imageUrl}
-                          size="48x48"
-                          alt={item.name || 'Producto'}
-                          className="w-12 h-12 rounded-lg object-cover"
-                        />
-                        <div>
-                          <p className="text-foreground dark:text-dark-foreground">{item.name || 'Sin nombre'}</p>
-                          <p className="text-sm text-muted dark:text-dark-muted">
-                            {formatPrice(item.price)} x {item.quantity || 1}
-                          </p>
-                        </div>
+              {order.menuName ? (
+                <div className="mb-4">
+                  <p className="text-xs uppercase tracking-wide text-muted">{serviceLabel(order.serviceType)}</p>
+                  <p className="font-semibold">
+                    {order.menuName}
+                    {order.pricePerPerson ? (
+                      <span className="font-normal text-muted"> · {formatPrice(order.pricePerPerson)} por persona</span>
+                    ) : null}
+                  </p>
+                  <MenuItemsList items={order.items || []} className="mt-1" />
+                </div>
+              ) : (
+                Array.isArray(order.items) &&
+                order.items.length > 0 && (
+                  <ul className="mb-4 space-y-2">
+                    {order.items.map((item, i) => (
+                      <li key={item.productId || i} className="flex items-center gap-3">
+                        <ProductImage src={item.imageUrl} size="48x48" alt={item.name || 'Producto'} className="w-10 h-10 rounded-lg object-cover" />
+                        <span className="text-sm">
+                          {item.name} · {formatPrice(item.price)} × {item.quantity || 1}
+                        </span>
                       </li>
                     ))}
                   </ul>
-                ) : (
-                  <p className="text-muted dark:text-dark-muted">No hay productos en este pedido.</p>
-                )}
-              </div>
+                )
+              )}
+              {order.extras?.length > 0 && (
+                <div className="mb-4">
+                  <p className="text-sm font-semibold mb-1">Extras</p>
+                  <ul className="space-y-1 text-sm">
+                    {order.extras.map((e) => (
+                      <li key={e.productId} className="flex justify-between gap-2">
+                        <span>
+                          {e.quantity} × {e.name}
+                        </span>
+                        <span className="text-muted">{formatPrice(e.price * e.quantity)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              <PaymentBox order={order} />
             </div>
           ))}
         </div>

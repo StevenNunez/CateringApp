@@ -4,7 +4,7 @@ import { AuthContext } from '../contexts/AuthContext';
 import { ShoppingCart, Menu, X, LogOut } from 'lucide-react';
 import { toast } from 'react-toastify';
 import CartModal from './CartModal';
-import { getCartCount } from '../api/backend';
+import { cartCount as readCartCount } from '../utils/cart';
 
 /** Abre el carrito desde cualquier parte: window.dispatchEvent(new Event('openCart')). */
 export const openCartEvent = () => window.dispatchEvent(new Event('openCart'));
@@ -27,18 +27,7 @@ function Navbar() {
   useEffect(() => setIsMenuOpen(false), [location.pathname]);
 
   useEffect(() => {
-    const fetchCartCount = async () => {
-      if (!isClient) {
-        setCartCount(0);
-        return;
-      }
-      try {
-        setCartCount(await getCartCount());
-      } catch (error) {
-        // El contador es secundario: no molestamos al usuario con un toast.
-        console.error('Error fetching cart count:', error);
-      }
-    };
+    const fetchCartCount = () => setCartCount(isClient ? readCartCount() : 0);
     const onOpenCart = () => openCart();
 
     fetchCartCount();
@@ -63,7 +52,7 @@ function Navbar() {
 
   function openCart() {
     if (!user) {
-      navigate('/login', { state: { from: location.pathname, reason: 'Inicia sesión para ver tu carrito' } });
+      navigate('/login', { state: { from: location.pathname, reason: 'Inicia sesión para armar tu pedido' } });
       return;
     }
     if (user.role === 'admin') {
@@ -76,14 +65,14 @@ function Navbar() {
   const links = !user
     ? [
         { to: '/', label: 'Inicio', end: true },
-        { to: '/products', label: 'Menú' },
+        { to: '/products', label: 'Menús' },
         { to: '/contact', label: 'Contacto' },
       ]
     : user.role === 'admin'
       ? [{ to: '/admin', label: 'Panel de Administración' }]
       : [
           { to: '/', label: 'Inicio', end: true },
-          { to: '/products', label: 'Menú' },
+          { to: '/products', label: 'Menús' },
           { to: '/orders', label: 'Mis Pedidos' },
         ];
 
@@ -91,7 +80,7 @@ function Navbar() {
     <button
       onClick={openCart}
       className="relative p-2 text-foreground hover:text-primary transition-colors duration-200"
-      aria-label={`Abrir carrito con ${cartCount} ítems`}
+      aria-label={cartCount ? 'Abrir tu pedido (1 menú elegido)' : 'Abrir tu pedido'}
     >
       <ShoppingCart className="w-6 h-6" />
       {cartCount > 0 && (

@@ -21,7 +21,7 @@ En tu proyecto de Supabase, abre **SQL Editor** y pulsa **New query**. Luego, en
 
 1. Abre [`supabase/schema.sql`](../supabase/schema.sql) en GitHub, pulsa **Copy raw file**, pégalo en el editor y pulsa **Run**.
 2. Haz lo mismo con [`supabase/storage.sql`](../supabase/storage.sql). Crea el bucket de imágenes y sus permisos.
-3. Haz lo mismo con [`supabase/seed.sql`](../supabase/seed.sql). Carga los 14 productos del catálogo, sin fotos, y solo si la tabla está vacía.
+3. Haz lo mismo con [`supabase/seed.sql`](../supabase/seed.sql). Carga los 14 productos del catálogo (sin fotos) y 5 menús de ejemplo, solo si esas tablas están vacías.
 
 Los tres scripts **se pueden volver a correr** sin borrar datos.
 
@@ -116,6 +116,9 @@ Si más adelante cambia el esquema, Claude puede aplicarlo desde GitHub sin que 
 
 Desde ahí, **Actions → "Supabase · aplicar esquema" → Run workflow** aplica los scripts. Si escribes un correo en el campo del formulario, además deja admin a ese usuario.
 
-## Probar sin Supabase
+## Probar sin Supabase (modo demo)
+
+Las pruebas se hacen en el demo, no en la app real: las vistas previas de Vercel (cualquier rama que no sea `master`) se publican en modo demo, y sus pedidos y datos quedan solo en el navegador de quien prueba.
+
 
 `npm run dev:mock` corre la app completa con datos en el navegador. Las cuentas son `demo@cateringapp.test` y `admin-demo@cateringapp.test`, con la contraseña `Demo1234`. El código de registro es `123456`.

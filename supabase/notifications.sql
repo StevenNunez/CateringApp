@@ -5,6 +5,7 @@
 --   * un usuario confirma su correo          -> correo de bienvenida
 --   * se crea un pedido                       -> confirmación al cliente + aviso a los admins
 --   * el admin cambia el estado de un pedido  -> aviso al cliente
+--   * el admin registra un pago               -> comprobante al cliente
 -- La función busca los datos en la base y envía el correo por SMTP.
 --
 -- Ajustes en public.app_settings (no se ven desde el navegador):
@@ -63,15 +64,20 @@ returns trigger language plpgsql security definer set search_path = public as $$
 begin
   if tg_op = 'INSERT' then
     perform public.notify_event('order_created', new.id::text);
-  elsif new.status is distinct from old.status then
-    perform public.notify_event('order_status', new.id::text || ':' || new.status);
+  else
+    if new.status is distinct from old.status then
+      perform public.notify_event('order_status', new.id::text || ':' || new.status);
+    end if;
+    if new.amount_paid > old.amount_paid then
+      perform public.notify_event('payment', new.id::text || ':' || new.amount_paid);
+    end if;
   end if;
   return new;
 end $$;
 
 drop trigger if exists orders_notify on public.orders;
 create trigger orders_notify
-  after insert or update of status on public.orders
+  after insert or update of status, amount_paid on public.orders
   for each row execute function public.on_order_notify();
 
 create or replace function public.on_user_welcome()

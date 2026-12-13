@@ -3,8 +3,9 @@
  * sobreviva a recargas. Solo para probar la interfaz sin Supabase.
  */
 import catalog from './products.json';
+import sampleMenus from './menus.json';
 
-const KEY = 'cateringapp-mock-v1';
+const KEY = 'cateringapp-mock-v2';
 
 export const MOCK_PASSWORD = 'Demo1234';
 const SEED_USERS = [
@@ -14,10 +15,7 @@ const SEED_USERS = [
 
 function seed() {
   const now = new Date().toISOString();
-  return {
-    users: SEED_USERS,
-    session: null,
-    products: catalog.map((p) => ({
+  const products = catalog.map((p) => ({
       id: p.sourceId,
       name: p.name,
       description: p.description,
@@ -29,11 +27,21 @@ function seed() {
       imageUrl: p.sourceImageUrl,
       createdAt: now,
       updatedAt: now,
-    })),
-    cart: [],
-    orders: [],
-    slots: {},
-  };
+    }));
+  const byName = (name) => products.filter((p) => p.name === name).sort((a, b) => a.price - b.price)[0];
+  const menus = sampleMenus.map((m, i) => ({
+    id: `menu-${i + 1}`,
+    name: m.name,
+    serviceType: m.serviceType,
+    description: m.description,
+    imageUrl: null,
+    minPeople: m.minPeople,
+    active: true,
+    items: m.items.filter(([n]) => byName(n)).map(([n, portions]) => ({ productId: byName(n).id, portions })),
+    createdAt: now,
+    updatedAt: now,
+  }));
+  return { users: SEED_USERS, session: null, products, menus, orders: [], slots: {} };
 }
 
 let state;

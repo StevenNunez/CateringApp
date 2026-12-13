@@ -99,15 +99,31 @@ create table if not exists public.products (
   updated_at timestamptz not null default now()
 );
 
--- ---------- carrito ----------
-create table if not exists public.cart_items (
+-- ---------- menús (lo que el cliente elige) ----------
+-- Un menú es un tipo de servicio (desayuno, almuerzo...) con sus productos y
+-- las porciones por persona. El precio por persona sale de los productos.
+create table if not exists public.menus (
   id uuid primary key default gen_random_uuid(),
-  user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
-  product_id uuid not null references public.products (id) on delete cascade,
-  quantity integer not null check (quantity between 1 and 500),
+  name text not null check (length(trim(name)) > 0),
+  service_type text not null default 'Lunch'
+    check (service_type in ('Breakfast', 'Lunch', 'Dinner', 'CoffeeBreak', 'Cocktail')),
+  description text not null default '',
+  image_url text,
+  min_people integer not null default 1 check (min_people between 1 and 10000),
+  active boolean not null default true,
   created_at timestamptz not null default now(),
-  unique (user_id, product_id)
+  updated_at timestamptz not null default now()
 );
+create table if not exists public.menu_items (
+  menu_id uuid not null references public.menus (id) on delete cascade,
+  product_id uuid not null references public.products (id) on delete cascade,
+  portions numeric(6, 2) not null default 1 check (portions > 0 and portions <= 20),
+  primary key (menu_id, product_id)
+);
+
+-- El carrito de productos se reemplazó por el pedido por menú (el carrito vive en el navegador).
+drop table if exists public.cart_items;
+drop function if exists public.place_order(date, text, text, int);
 
 -- ---------- pedidos ----------
 create table if not exists public.orders (
@@ -126,6 +142,20 @@ create table if not exists public.orders (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+-- Pedido por menú y pagos (abono del 50% + saldo el día de la entrega).
+alter table public.orders add column if not exists menu_id uuid references public.menus (id) on delete set null;
+alter table public.orders add column if not exists menu_name text;
+alter table public.orders add column if not exists service_type text;
+alter table public.orders add column if not exists price_per_person integer;
+alter table public.orders add column if not exists extras jsonb not null default '[]'::jsonb;
+alter table public.orders add column if not exists payment_plan text not null default 'deposit';
+alter table public.orders add column if not exists amount_paid integer not null default 0;
+do $$ begin
+  alter table public.orders add constraint orders_payment_plan_check check (payment_plan in ('deposit', 'full'));
+exception when duplicate_object then null; end $$;
+do $$ begin
+  alter table public.orders add constraint orders_amount_paid_check check (amount_paid between 0 and total);
+exception when duplicate_object then null; end $$;
 create index if not exists orders_user_id_idx on public.orders (user_id);
 create index if not exists orders_event_date_idx on public.orders (event_date);
 
@@ -146,6 +176,8 @@ begin
 end $$;
 drop trigger if exists products_touch on public.products;
 create trigger products_touch before update on public.products for each row execute function public.touch_updated_at();
+drop trigger if exists menus_touch on public.menus;
+create trigger menus_touch before update on public.menus for each row execute function public.touch_updated_at();
 drop trigger if exists orders_touch on public.orders;
 create trigger orders_touch before update on public.orders for each row execute function public.touch_updated_at();
 
@@ -185,37 +217,67 @@ begin
   return result;
 end $$;
 
--- Crea el pedido desde el carrito del usuario, en UNA transacción:
--- precios y total desde la base, descuenta stock, ocupa el cupo y vacía el carrito.
-create or replace function public.place_order(
-  p_event_date date, p_delivery_time text, p_address text, p_people_count int
+-- Precio por persona de un menú: suma de precio × porciones de sus productos (redondeado).
+create or replace function public.menu_price_per_person(p_menu_id uuid)
+returns integer language sql stable security definer set search_path = public as $$
+  select coalesce(round(sum(p.price * mi.portions))::int, 0)
+  from public.menu_items mi join public.products p on p.id = mi.product_id
+  where mi.menu_id = p_menu_id;
+$$;
+
+-- Crea un pedido por menú en UNA transacción: precios y total desde la base,
+-- descuenta el stock de los extras y ocupa el cupo del horario.
+--   p_extras: [{ "productId": uuid, "quantity": int }]  (opcional)
+--   p_payment_plan: 'deposit' (50 % ahora y 50 % al entregar) o 'full' (todo ahora)
+create or replace function public.place_menu_order(
+  p_menu_id uuid, p_people_count int, p_event_date date, p_delivery_time text,
+  p_address text, p_extras jsonb default '[]'::jsonb, p_payment_plan text default 'deposit'
 ) returns jsonb language plpgsql security definer set search_path = public as $$
 declare
   uid uuid := auth.uid();
   profile public.profiles%rowtype;
-  line record;
-  order_items jsonb := '[]'::jsonb;
-  order_total int := 0;
+  menu public.menus%rowtype;
+  per_person int;
+  menu_lines jsonb;
+  extra record;
+  extra_lines jsonb := '[]'::jsonb;
+  extras_total int := 0;
+  extras_requested int;
+  order_total int;
   new_order public.orders%rowtype;
   addr text := trim(coalesce(p_address, ''));
-  lines_count int;
 begin
   if uid is null then
     raise exception 'Inicia sesión para hacer un pedido' using errcode = '28000';
   end if;
+  select * into menu from public.menus where id = p_menu_id and active;
+  if not found then raise exception 'Ese menú ya no está disponible'; end if;
+  if p_people_count is null or p_people_count < 1 or p_people_count > 10000 then
+    raise exception 'Número de personas inválido';
+  end if;
+  if p_people_count < menu.min_people then
+    raise exception 'Este menú es para % personas o más', menu.min_people;
+  end if;
   if p_event_date is null then raise exception 'Fecha inválida'; end if;
   if not (p_delivery_time = any (public.delivery_slots())) then raise exception 'Horario inválido'; end if;
   if length(addr) < 5 or length(addr) > 300 then raise exception 'Dirección inválida'; end if;
-  if p_people_count is null or p_people_count < 1 or p_people_count > 10000 then
-    raise exception 'Número de personas inválido';
+  if coalesce(p_payment_plan, '') not in ('deposit', 'full') then raise exception 'Forma de pago inválida'; end if;
+  if p_extras is null then p_extras := '[]'::jsonb; end if;
+  if jsonb_typeof(p_extras) <> 'array' or jsonb_array_length(p_extras) > 30 then
+    raise exception 'Extras inválidos';
   end if;
   if not (p_delivery_time = any (public.available_times(p_event_date))) then
     raise exception 'Ese horario ya no está disponible, elige otro';
   end if;
 
-  select count(*) into lines_count from public.cart_items where user_id = uid;
-  if lines_count = 0 then raise exception 'Tu carrito está vacío'; end if;
-  if lines_count > 50 then raise exception 'Demasiados productos distintos en el pedido'; end if;
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'productId', p.id, 'name', p.name, 'price', p.price,
+           'portions', mi.portions, 'imageUrl', p.image_url) order by p.name), '[]'::jsonb)
+    into menu_lines
+  from public.menu_items mi join public.products p on p.id = mi.product_id
+  where mi.menu_id = menu.id;
+  if jsonb_array_length(menu_lines) = 0 then raise exception 'Ese menú no tiene productos'; end if;
+  per_person := public.menu_price_per_person(menu.id);
 
   -- Cupo del horario (el bloqueo de la fila evita que dos pedidos tomen el último cupo).
   insert into public.slot_bookings as s (event_date, delivery_time, count)
@@ -224,34 +286,46 @@ begin
   where s.count < 2;
   if not found then raise exception 'Ese horario se acaba de llenar, elige otro'; end if;
 
-  -- Productos: se bloquean en orden de id para evitar bloqueos cruzados.
-  for line in
-    select c.quantity, p.id, p.name, p.price, p.stock, p.image_url
-    from public.cart_items c
-    join public.products p on p.id = c.product_id
-    where c.user_id = uid
+  -- Extras: cantidades sumadas por producto; se bloquean en orden de id.
+  select count(distinct e ->> 'productId') into extras_requested from jsonb_array_elements(p_extras) e;
+  for extra in
+    with req as (
+      select (e ->> 'productId')::uuid as product_id, sum((e ->> 'quantity')::int) as quantity
+      from jsonb_array_elements(p_extras) e
+      group by 1
+    )
+    select r.quantity, p.id, p.name, p.price, p.stock, p.image_url
+    from req r join public.products p on p.id = r.product_id
     order by p.id
     for update of p
   loop
-    if line.stock < line.quantity then
-      raise exception 'No hay stock suficiente de "%"', line.name;
+    if extra.quantity is null or extra.quantity < 1 or extra.quantity > 1000 then
+      raise exception 'Cantidad inválida para "%"', extra.name;
     end if;
-    update public.products set stock = stock - line.quantity where id = line.id;
-    order_items := order_items || jsonb_build_object(
-      'productId', line.id, 'name', line.name, 'price', line.price,
-      'quantity', line.quantity, 'imageUrl', line.image_url);
-    order_total := order_total + line.price * line.quantity;
+    if extra.stock < extra.quantity then
+      raise exception 'No hay stock suficiente de "%"', extra.name;
+    end if;
+    update public.products set stock = stock - extra.quantity where id = extra.id;
+    extra_lines := extra_lines || jsonb_build_object(
+      'productId', extra.id, 'name', extra.name, 'price', extra.price,
+      'quantity', extra.quantity, 'imageUrl', extra.image_url);
+    extras_total := extras_total + extra.price * extra.quantity;
   end loop;
+  if jsonb_array_length(extra_lines) <> extras_requested then raise exception 'Un extra ya no existe'; end if;
+
+  order_total := per_person * p_people_count + extras_total;
 
   select * into profile from public.profiles where id = uid;
-  insert into public.orders (user_id, user_email, user_name, event_date, delivery_time, address, people_count, items, total)
-  values (uid, profile.email, profile.name, p_event_date, p_delivery_time, addr, p_people_count, order_items, order_total)
+  insert into public.orders (user_id, user_email, user_name, event_date, delivery_time, address, people_count,
+                             items, total, menu_id, menu_name, service_type, price_per_person, extras, payment_plan)
+  values (uid, profile.email, profile.name, p_event_date, p_delivery_time, addr, p_people_count,
+          menu_lines, order_total, menu.id, menu.name, menu.service_type, per_person, extra_lines, p_payment_plan)
   returning * into new_order;
 
-  delete from public.cart_items where user_id = uid;
-
   return jsonb_build_object('id', new_order.id, 'total', new_order.total, 'status', new_order.status,
-    'eventDate', new_order.event_date, 'deliveryTime', new_order.delivery_time);
+    'eventDate', new_order.event_date, 'deliveryTime', new_order.delivery_time,
+    'paymentPlan', new_order.payment_plan,
+    'dueNow', case when new_order.payment_plan = 'full' then new_order.total else ceil(new_order.total / 2.0)::int end);
 end $$;
 
 -- =====================================================================
@@ -259,24 +333,26 @@ end $$;
 -- =====================================================================
 alter table public.profiles enable row level security;
 alter table public.products enable row level security;
-alter table public.cart_items enable row level security;
+alter table public.menus enable row level security;
+alter table public.menu_items enable row level security;
 alter table public.orders enable row level security;
 alter table public.slot_bookings enable row level security;
 
 -- Permisos de tabla: lo mínimo; las políticas filtran por fila.
-revoke all on public.profiles, public.products, public.cart_items, public.orders, public.slot_bookings from anon, authenticated;
+revoke all on public.profiles, public.products, public.menus, public.menu_items, public.orders, public.slot_bookings from anon, authenticated;
 grant select on public.products to anon, authenticated;
 grant insert, update, delete on public.products to authenticated;
 grant select on public.profiles to authenticated;
 grant update (name) on public.profiles to authenticated;
-grant select, insert, delete on public.cart_items to authenticated;
-grant update (quantity) on public.cart_items to authenticated;
+grant select on public.menus, public.menu_items to anon, authenticated;
+grant insert, update, delete on public.menus, public.menu_items to authenticated;
 grant select on public.orders to authenticated;
-grant update (status) on public.orders to authenticated;
--- slot_bookings: sin permisos directos (solo place_order / available_times).
+grant update (status, amount_paid) on public.orders to authenticated;
+-- slot_bookings: sin permisos directos (solo place_menu_order / available_times).
 
-revoke all on function public.place_order(date, text, text, int) from public, anon;
-grant execute on function public.place_order(date, text, text, int) to authenticated;
+revoke all on function public.place_menu_order(uuid, int, date, text, text, jsonb, text) from public, anon;
+grant execute on function public.place_menu_order(uuid, int, date, text, text, jsonb, text) to authenticated;
+grant execute on function public.menu_price_per_person(uuid) to anon, authenticated;
 revoke all on function public.available_times(date) from public, anon;
 grant execute on function public.available_times(date) to authenticated;
 
@@ -297,13 +373,22 @@ create policy "admin edita productos" on public.products for update to authentic
 drop policy if exists "admin borra productos" on public.products;
 create policy "admin borra productos" on public.products for delete to authenticated using (public.is_admin());
 
-drop policy if exists "mi carrito" on public.cart_items;
-create policy "mi carrito" on public.cart_items for all to authenticated
-  using (user_id = auth.uid()) with check (user_id = auth.uid());
+drop policy if exists "menús visibles" on public.menus;
+create policy "menús visibles" on public.menus for select to anon, authenticated
+  using (active or public.is_admin());
+drop policy if exists "admin gestiona menús" on public.menus;
+create policy "admin gestiona menús" on public.menus for all to authenticated
+  using (public.is_admin()) with check (public.is_admin());
+drop policy if exists "contenido de menús" on public.menu_items;
+create policy "contenido de menús" on public.menu_items for select to anon, authenticated using (true);
+drop policy if exists "admin gestiona contenido de menús" on public.menu_items;
+create policy "admin gestiona contenido de menús" on public.menu_items for all to authenticated
+  using (public.is_admin()) with check (public.is_admin());
 
 drop policy if exists "mis pedidos o admin" on public.orders;
 create policy "mis pedidos o admin" on public.orders for select to authenticated
   using (user_id = auth.uid() or public.is_admin());
 drop policy if exists "admin cambia estado" on public.orders;
+-- El admin cambia el estado y registra los pagos (columnas permitidas arriba).
 create policy "admin cambia estado" on public.orders for update to authenticated
   using (public.is_admin()) with check (public.is_admin());

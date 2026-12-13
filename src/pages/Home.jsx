@@ -2,12 +2,14 @@
 import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { ChefHat, UtensilsCrossed, PartyPopper } from 'lucide-react';
-import { useProducts } from '../hooks/useProducts';
+import { useMenus } from '../hooks/useMenus';
+import { serviceLabel } from '../shared/pricing';
 import { formatPrice } from '../utils/format';
 import ProductImage from '../components/ProductImage';
 
 function Home() {
-  const { products, loading, error } = useProducts(3);
+  const { menus, loading, error } = useMenus();
+  const featured = menus.slice(0, 3);
 
   useEffect(() => {
     if (error) {
@@ -37,9 +39,8 @@ function Home() {
             <Link
               to="/products"
               className="mt-8 inline-block px-8 py-4 bg-primary text-foreground rounded-lg text-lg font-medium transition transform hover:scale-105 shadow-md"
-              aria-label="Ver nuestro menú"
             >
-              Ver Nuestro Menú
+              Ver menús
             </Link>
           </div>
         </section>
@@ -92,7 +93,7 @@ function Home() {
         <section className="py-16 md:py-24">
           <div className="container mx-auto px-4">
             <h2 className="text-3xl font-headline font-bold text-center mb-12 animate-fade-in">
-              De Nuestra Cocina
+              Nuestros Menús
             </h2>
             {error && (
               <div
@@ -123,33 +124,28 @@ function Home() {
                   </div>
                 ))
               ) : (
-                products.map((product) => (
+                featured.map((menu) => (
                   <div
-                    key={product.id}
+                    key={menu.id}
                     className="bg-background rounded-xl shadow-md hover:shadow-lg transition-shadow duration-300 overflow-hidden"
                     role="region"
-                    aria-label={`Producto ${product.name}`}
+                    aria-label={`Menú ${menu.name}`}
                   >
                     <ProductImage
-                      src={product.imageUrl}
-                      alt={product.name}
+                      src={menu.imageUrl || menu.items.find((i) => i.product?.imageUrl)?.product.imageUrl}
+                      alt={menu.name}
                       className="w-full h-56 object-cover transition-transform duration-300 hover:scale-105"
                     />
                     <div className="p-6 space-y-2">
-                      <h3 className="text-xl font-headline font-bold text-foreground">
-                        {product.name}
-                      </h3>
-                      <p className="text-muted line-clamp-2">{product.description}</p>
+                      <p className="text-xs uppercase tracking-wide text-muted">{serviceLabel(menu.serviceType)}</p>
+                      <h3 className="text-xl font-headline font-bold text-foreground">{menu.name}</h3>
+                      <p className="text-muted line-clamp-2">{menu.description}</p>
                       <div className="mt-4 flex justify-between items-center">
                         <span className="text-lg font-semibold text-primary">
-                          {formatPrice(product.price)}
+                          {formatPrice(menu.pricePerPerson)} <span className="text-sm font-normal text-muted">por persona</span>
                         </span>
-                        <Link
-                          to="/products"
-                          className="text-primary hover:underline font-medium"
-                          aria-label={`Ver ${product.name} en el menú`}
-                        >
-                          Pedir Ahora →
+                        <Link to="/products" className="text-primary hover:underline font-medium" aria-label={`Ver el menú ${menu.name}`}>
+                          Ver menú →
                         </Link>
                       </div>
                     </div>
@@ -161,9 +157,8 @@ function Home() {
               <Link
                 to="/products"
                 className="px-8 py-4 bg-primary text-foreground rounded-lg text-lg font-medium hover:bg-primary/90 transition transform hover:scale-105 shadow-md"
-                aria-label="Explorar menú completo"
               >
-                Explorar Menú Completo
+                Ver todos los menús
               </Link>
             </div>
           </div>

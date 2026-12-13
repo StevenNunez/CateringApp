@@ -61,16 +61,39 @@ ${m.body}${cta}
 </table></td></tr></table></body></html>`;
 }
 
+const SERVICE_LABEL: Record<string, string> = {
+  Breakfast: 'Desayuno', Lunch: 'Almuerzo', Dinner: 'Cena', CoffeeBreak: 'Coffee break', Cocktail: 'Cóctel',
+};
+const deposit = (total: number) => Math.ceil(total / 2);
+const portions = (n: number) => (Number(n) === 0.5 ? '½' : String(Number(n)).replace('.', ','));
+
 function orderTable(order: any) {
-  const rows = (order.items || [])
-    .map((i: any) => `<tr><td style="padding:6px 0">${esc(i.quantity)} × ${esc(i.name)}</td><td align="right" style="padding:6px 0">${clp(i.price * i.quantity)}</td></tr>`)
-    .join('');
+  const row = (left: string, right: string, bold = false) =>
+    `<tr><td style="padding:6px 0${bold ? ';font-weight:700' : ''}">${left}</td><td align="right" style="padding:6px 0${bold ? ';font-weight:700' : ''}">${right}</td></tr>`;
+  let rows = '';
+  if (order.menu_name) {
+    const items = (order.items || []).map((i: any) => `${portions(i.portions)} × ${esc(i.name)}`).join('<br>');
+    rows += row(
+      `<strong>${esc(SERVICE_LABEL[order.service_type] || 'Menú')}: ${esc(order.menu_name)}</strong><br><span style="color:#7a7268;font-size:13px">${items}</span>`,
+      `${clp(order.price_per_person)} × ${esc(order.people_count)}<br>${clp(order.price_per_person * order.people_count)}`,
+    );
+    for (const e of order.extras || []) rows += row(`Extra: ${esc(e.quantity)} × ${esc(e.name)}`, clp(e.price * e.quantity));
+  } else {
+    for (const i of order.items || []) rows += row(`${esc(i.quantity)} × ${esc(i.name)}`, clp(i.price * i.quantity));
+  }
+  rows += row('Total', clp(order.total), true);
+  const paid = order.amount_paid || 0;
+  const pay = order.payment_plan === 'full'
+    ? `Pago total: ${clp(order.total)}`
+    : `Abono 50%: ${clp(deposit(order.total))} · saldo el día de la entrega: ${clp(order.total - deposit(order.total))}`;
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-top:1px solid #eee;border-bottom:1px solid #eee;margin:16px 0;font-size:14px">
-${rows}<tr><td style="padding:10px 0;font-weight:700">Total</td><td align="right" style="padding:10px 0;font-weight:700">${clp(order.total)}</td></tr></table>
+${rows}</table>
 <p style="font-size:14px;line-height:1.6;margin:0">
 <strong>Entrega:</strong> ${esc(longDate(order.event_date))}, ${esc(order.delivery_time)} h<br>
 <strong>Dirección:</strong> ${esc(order.address)}<br>
-<strong>Personas:</strong> ${esc(order.people_count)}</p>`;
+<strong>Personas:</strong> ${esc(order.people_count)}<br>
+<strong>Pago:</strong> ${pay}<br>
+<strong>Pagado:</strong> ${clp(paid)} · <strong>Saldo:</strong> ${clp(order.total - paid)}</p>`;
 }
 
 async function buildMails(kind: string, ref: string, s: Settings): Promise<Mail[]> {
@@ -109,7 +132,9 @@ async function buildMails(kind: string, ref: string, s: Settings): Promise<Mail[
       to: order.user_email,
       subject: `Recibimos tu pedido ${code(order.id)}`,
       title: '¡Gracias por tu pedido!',
-      body: `<p style="line-height:1.6">Recibimos tu pedido <strong>${code(order.id)}</strong>. Te avisaremos por correo cuando lo confirmemos.</p>${orderTable(order)}`,
+      body: `<p style="line-height:1.6">Recibimos tu pedido <strong>${code(order.id)}</strong>. Para reservarlo, ${
+        order.payment_plan === 'full' ? 'el pago total' : 'el abono del 50%'
+      } es de <strong>${clp(order.payment_plan === 'full' ? order.total : deposit(order.total))}</strong>. Te contactaremos para coordinar el pago y confirmar tu pedido.</p>${orderTable(order)}`,
       cta: site ? { label: 'Ver mis pedidos', href: `${site}/orders` } : undefined,
     }];
     for (const to of admins) {
@@ -132,6 +157,22 @@ async function buildMails(kind: string, ref: string, s: Settings): Promise<Mail[
       subject: `Tu pedido ${code(order.id)}: ${STATUS_LABEL[status] || status}`,
       title: `Pedido ${code(order.id)}: ${STATUS_LABEL[status] || status}`,
       body: `<p style="line-height:1.6">${esc(STATUS_TEXT[status] || 'El estado de tu pedido cambió.')}</p>${orderTable(order)}`,
+      cta: site ? { label: 'Ver mis pedidos', href: `${site}/orders` } : undefined,
+    }];
+  }
+
+  if (kind === 'payment') {
+    const paid = Number(status);
+    // Si el monto cambió de nuevo antes de enviar, avisamos solo el último.
+    if (order.amount_paid !== paid) return [];
+    const done = paid >= order.total;
+    return [{
+      to: order.user_email,
+      subject: `Recibimos tu pago · pedido ${code(order.id)}`,
+      title: done ? '¡Pedido pagado!' : 'Recibimos tu abono',
+      body: `<p style="line-height:1.6">Registramos un pago en tu pedido <strong>${code(order.id)}</strong>. ${
+        done ? 'Ya está pagado por completo.' : `Llevas ${clp(paid)} pagados; el saldo de ${clp(order.total - paid)} se paga el día de la entrega.`
+      }</p>${orderTable(order)}`,
       cta: site ? { label: 'Ver mis pedidos', href: `${site}/orders` } : undefined,
     }];
   }

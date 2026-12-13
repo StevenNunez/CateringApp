@@ -13,6 +13,7 @@ import {
   updateProduct,
   deleteProduct,
   updateOrderStatus,
+  updateOrderPayment,
   uploadProductImage,
   isAuthError,
 } from '../api/backend';
@@ -20,6 +21,74 @@ import { formatPrice, formatDate, isSameDay, sortByCreatedAtDesc, orderCode } fr
 import { CATEGORIES, categoryLabel } from '../constants/categories';
 import { ORDER_STATUSES, getStatusText, getStatusColor } from '../constants/orderStatus';
 import ProductImage from './ProductImage';
+import MenusAdmin from './MenusAdmin';
+import MenuItemsList from './MenuItemsList';
+import { serviceLabel, paymentSummary, DEPOSIT_PERCENT } from '../shared/pricing';
+
+/** Registro de pagos de un pedido (abono, total o un monto a mano). */
+function PaymentControls({ order, onSave }) {
+  const p = paymentSummary(order);
+  const [amount, setAmount] = useState(String(p.paid));
+  const [saving, setSaving] = useState(false);
+  const save = async (value) => {
+    setSaving(true);
+    try {
+      await onSave(order.id, value);
+      setAmount(String(value));
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <div className="rounded-lg border border-secondary p-3 text-sm space-y-2" aria-label={`Pagos del pedido ${orderCode(order.id)}`}>
+      <p className="font-semibold">{p.label}</p>
+      <p className="text-muted">
+        {order.paymentPlan === 'full' ? 'Eligió pagar el total.' : `Eligió abono del ${DEPOSIT_PERCENT}%.`} Pagado{' '}
+        {formatPrice(p.paid)} de {formatPrice(p.total)} · saldo {formatPrice(p.balance)}
+      </p>
+      <div className="flex flex-wrap gap-2">
+        {p.paid < p.deposit && (
+          <button disabled={saving} onClick={() => save(p.deposit)} className="px-3 py-1.5 rounded-lg bg-secondary hover:bg-primary">
+            Registrar abono ({formatPrice(p.deposit)})
+          </button>
+        )}
+        {p.paid < p.total && (
+          <button disabled={saving} onClick={() => save(p.total)} className="px-3 py-1.5 rounded-lg bg-secondary hover:bg-primary">
+            Registrar pago total
+          </button>
+        )}
+      </div>
+      <div className="flex gap-2 items-center">
+        <label className="text-muted" htmlFor={`paid-${order.id}`}>
+          Monto pagado
+        </label>
+        <input
+          id={`paid-${order.id}`}
+          type="number"
+          min="0"
+          max={p.total}
+          value={amount}
+          onChange={(e) => setAmount(e.target.value)}
+          className="w-32 p-1.5 border border-secondary rounded-lg bg-background"
+        />
+        <button
+          disabled={saving || Number(amount) === p.paid}
+          onClick={() => {
+            const v = Math.round(Number(amount));
+            if (!(v >= 0 && v <= p.total)) {
+              toast.error(`El monto debe estar entre $0 y ${formatPrice(p.total)}.`);
+              return;
+            }
+            save(v);
+          }}
+          className="px-3 py-1.5 rounded-lg bg-primary disabled:opacity-50"
+        >
+          Guardar
+        </button>
+      </div>
+    </div>
+  );
+}
 
 function AdminDashboard() {
   const { user } = useContext(AuthContext);
@@ -185,6 +254,18 @@ function AdminDashboard() {
     }
   };
 
+  const handleSavePayment = async (orderId, amountPaid) => {
+    try {
+      await updateOrderPayment(orderId, amountPaid);
+      setOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, amountPaid } : o)));
+      toast.success(`Pago registrado: ${formatPrice(amountPaid)}`);
+    } catch (error) {
+      console.error('Error updating payment:', error);
+      toast.error('No se pudo registrar el pago: ' + error.message);
+      throw error;
+    }
+  };
+
   const handleImageChange = (e) => {
     setImageFile(e.target.files[0]);
   };
@@ -234,7 +315,7 @@ function AdminDashboard() {
         </div>
       )}
 
-      <div className="flex justify-center gap-4 mb-8">
+      <div className="flex flex-wrap justify-center gap-4 mb-8">
         <button
           onClick={() => setActiveTab('products')}
           className={`px-6 py-3 rounded-lg font-medium transition-all duration-300 shadow-md ${
@@ -245,6 +326,17 @@ function AdminDashboard() {
           aria-label="Ver productos"
         >
           Productos
+        </button>
+        <button
+          onClick={() => setActiveTab('menus')}
+          className={`px-6 py-3 rounded-lg font-medium transition-all duration-300 shadow-md ${
+            activeTab === 'menus'
+              ? 'bg-primary text-foreground dark:bg-dark-primary dark:text-dark-foreground'
+              : 'bg-secondary text-foreground dark:bg-dark-secondary dark:text-dark-foreground hover:bg-primary/80 dark:hover:bg-dark-primary/80'
+          }`}
+          aria-label="Ver menús"
+        >
+          Menús
         </button>
         <button
           onClick={() => setActiveTab('orders')}
@@ -553,8 +645,10 @@ function AdminDashboard() {
                       <th className="p-3 text-left text-muted dark:text-dark-muted font-medium">Fecha</th>
                       <th className="p-3 text-left text-muted dark:text-dark-muted font-medium">Hora</th>
                       <th className="p-3 text-left text-muted dark:text-dark-muted font-medium">Dirección</th>
+                      <th className="p-3 text-left text-muted dark:text-dark-muted font-medium">Menú</th>
                       <th className="p-3 text-left text-muted dark:text-dark-muted font-medium">Personas</th>
                       <th className="p-3 text-left text-muted dark:text-dark-muted font-medium">Total</th>
+                      <th className="p-3 text-left text-muted dark:text-dark-muted font-medium">Pago</th>
                       <th className="p-3 text-left text-muted dark:text-dark-muted font-medium">Estado</th>
                       <th className="p-3 text-left text-muted dark:text-dark-muted font-medium">Acciones</th>
                     </tr>
@@ -571,8 +665,190 @@ function AdminDashboard() {
                         <td className="p-3">{formatDate(order.eventDate)}</td>
                         <td className="p-3">{order.deliveryTime || 'Sin hora'}</td>
                         <td className="p-3">{order.address || 'Sin dirección'}</td>
+                        <td className="p-3">{order.menuName || '—'}</td>
                         <td className="p-3">{order.peopleCount || 'N/A'}</td>
                         <td className="p-3">{formatPrice(order.total)}</td>
+                        <td className="p-3 text-sm">{paymentSummary(order).label}</td>
+                        <td className="p-3">
+                          <span
+                            className={`px-2 py-1 text-xs font-medium text-white rounded-full ${getStatusColor(
+                              order.status
+                            )}`}
+                          >
+                            {getStatusText(order.status)}
+                          </span>
+                        </td>
+                        <td className="p-3">
+                          <select
+                            value={order.status || 'Pending'}
+                            onChange={(e) => handleUpdateStatus(order.id, e.target.value)}
+                            className="p-2 border border-secondary dark:border-dark-secondary rounded-lg bg-background dark:bg-dark-background text-foreground dark:text-dark-foreground focus:ring-2 focus:ring-primary dark:focus:ring-dark-primary"
+                            aria-label={`Actualizar estado del pedido ${orderCode(order.id)}`}
+                          >
+                            {statuses.map((status) => (
+                              <option key={status} value={status}>
+                                {getStatusText(status)}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              {filteredOrders.map((order) => (
+                <div
+                  key={order.id}
+                  className="bg-background dark:bg-dark-background rounded-lg shadow-md p-6"
+                >
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <div>
+                      <h3 className="text-lg font-headline font-semibold mb-2">
+                        Pedido {orderCode(order.id)}
+                      </h3>
+                      <p className="text-muted dark:text-dark-muted">
+                        <span className="font-medium">Cliente:</span> {order.userName || 'Sin nombre'}
+                      </p>
+                      <p className="text-muted dark:text-dark-muted">
+                        <span className="font-medium">Email:</span> {order.userEmail || 'Sin email'}
+                      </p>
+                      <p className="text-muted dark:text-dark-muted">
+                        <span className="font-medium">Fecha:</span> {formatDate(order.eventDate)}
+                      </p>
+                      <p className="text-muted dark:text-dark-muted">
+                        <span className="font-medium">Hora de entrega:</span> {order.deliveryTime || 'Sin hora'}
+                      </p>
+                      <p className="text-muted dark:text-dark-muted">
+                        <span className="font-medium">Dirección:</span> {order.address || 'Sin dirección'}
+                      </p>
+                      <p className="text-muted dark:text-dark-muted">
+                        <span className="font-medium">Personas:</span> {order.peopleCount || 'No especificado'}
+                      </p>
+                      <p className="text-muted dark:text-dark-muted">
+                        <span className="font-medium">Estado:</span>{' '}
+                        <span className={`inline-block px-2 py-1 text-xs font-medium text-white rounded-full ${getStatusColor(order.status)}`}>
+                          {getStatusText(order.status)}
+                        </span>
+                      </p>
+                      <p className="font-semibold mt-2">
+                        Total: {formatPrice(order.total)}
+                      </p>
+                    </div>
+                    <div className="space-y-4">
+                      {order.menuName ? (
+                        <div>
+                          <p className="text-xs uppercase tracking-wide text-muted">{serviceLabel(order.serviceType)}</p>
+                          <p className="font-semibold">
+                            {order.menuName}
+                            {order.pricePerPerson ? <span className="font-normal text-muted"> · {formatPrice(order.pricePerPerson)} por persona</span> : null}
+                          </p>
+                          <MenuItemsList items={order.items || []} className="mt-1" />
+                        </div>
+                      ) : (
+                        <ul className="space-y-2">
+                          {(order.items || []).map((item, index) => (
+                            <li key={index} className="flex items-center gap-2">
+                              <ProductImage src={item.imageUrl} size="48x48" alt={item.name || 'Producto'} className="w-10 h-10 rounded-lg object-cover" />
+                              <span className="text-sm">
+                                {item.name} · {formatPrice(item.price)} x {item.quantity}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                      {order.extras?.length > 0 && (
+                        <div>
+                          <p className="font-semibold text-sm">Extras</p>
+                          <ul className="text-sm space-y-0.5">
+                            {order.extras.map((e) => (
+                              <li key={e.productId}>
+                                {e.quantity} × {e.name} · {formatPrice(e.price * e.quantity)}
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                      <PaymentControls order={order} onSave={handleSavePayment} />
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {activeTab === 'orders' && (
+        <div className="animate-fade-in">
+          <h2 className="text-2xl font-headline font-bold mb-6">Pedidos</h2>
+          <div className="mb-8 bg-background dark:bg-dark-background rounded-lg shadow-lg p-6">
+            <div className="flex items-center gap-2 mb-4">
+              <CalendarIcon className="w-6 h-6 text-primary dark:text-dark-primary" />
+              <h3 className="text-lg font-headline font-semibold">Filtrar por Fecha</h3>
+            </div>
+            <Calendar
+              locale="es-CL"
+              onChange={setSelectedDate}
+              value={selectedDate}
+              className="rounded-lg shadow-md bg-background dark:bg-dark-background text-foreground dark:text-dark-foreground border-none"
+            />
+            <button
+              onClick={() => setSelectedDate(null)}
+              className="mt-4 px-6 py-3 bg-primary text-foreground dark:bg-dark-primary dark:text-dark-foreground rounded-lg hover:bg-primary/90 dark:hover:bg-dark-primary/90 transition-all duration-300 shadow-md"
+              aria-label="Mostrar todos los pedidos"
+            >
+              Mostrar Todos los Pedidos
+            </button>
+          </div>
+          {filteredOrders.length === 0 ? (
+            <div className="flex flex-col items-center justify-center text-center py-12">
+              <ShoppingCart className="w-16 h-16 text-muted dark:text-dark-muted mb-4" />
+              <p className="text-lg font-semibold text-foreground dark:text-dark-foreground">
+                No hay pedidos
+              </p>
+              <p className="text-muted dark:text-dark-muted">
+                {selectedDate
+                  ? 'No hay pedidos para esta fecha.'
+                  : 'No hay pedidos registrados.'}
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-6">
+              <div className="bg-background dark:bg-dark-background rounded-lg shadow-lg p-6 overflow-x-auto">
+                <table className="w-full border-collapse">
+                  <thead>
+                    <tr className="bg-secondary dark:bg-dark-secondary">
+                      <th className="p-3 text-left text-muted dark:text-dark-muted font-medium">Pedido #</th>
+                      <th className="p-3 text-left text-muted dark:text-dark-muted font-medium">Cliente</th>
+                      <th className="p-3 text-left text-muted dark:text-dark-muted font-medium">Email</th>
+                      <th className="p-3 text-left text-muted dark:text-dark-muted font-medium">Fecha</th>
+                      <th className="p-3 text-left text-muted dark:text-dark-muted font-medium">Hora</th>
+                      <th className="p-3 text-left text-muted dark:text-dark-muted font-medium">Dirección</th>
+                      <th className="p-3 text-left text-muted dark:text-dark-muted font-medium">Menú</th>
+                      <th className="p-3 text-left text-muted dark:text-dark-muted font-medium">Personas</th>
+                      <th className="p-3 text-left text-muted dark:text-dark-muted font-medium">Total</th>
+                      <th className="p-3 text-left text-muted dark:text-dark-muted font-medium">Pago</th>
+                      <th className="p-3 text-left text-muted dark:text-dark-muted font-medium">Estado</th>
+                      <th className="p-3 text-left text-muted dark:text-dark-muted font-medium">Acciones</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredOrders.map((order) => (
+                      <tr
+                        key={order.id}
+                        className="border-b border-secondary dark:border-dark-secondary hover:bg-secondary/50 dark:hover:bg-dark-secondary/50 transition-colors"
+                      >
+                        <td className="p-3 font-mono text-sm" title={order.id}>{orderCode(order.id)}</td>
+                        <td className="p-3">{order.userName || 'Sin nombre'}</td>
+                        <td className="p-3">{order.userEmail || 'Sin email'}</td>
+                        <td className="p-3">{formatDate(order.eventDate)}</td>
+                        <td className="p-3">{order.deliveryTime || 'Sin hora'}</td>
+                        <td className="p-3">{order.address || 'Sin dirección'}</td>
+                        <td className="p-3">{order.menuName || '—'}</td>
+                        <td className="p-3">{order.peopleCount || 'N/A'}</td>
+                        <td className="p-3">{formatPrice(order.total)}</td>
+                        <td className="p-3 text-sm">{paymentSummary(order).label}</td>
                         <td className="p-3">
                           <span
                             className={`px-2 py-1 text-xs font-medium text-white rounded-full ${getStatusColor(
@@ -671,6 +947,8 @@ function AdminDashboard() {
           )}
         </div>
       )}
+
+      {activeTab === 'menus' && <MenusAdmin products={products} />}
 
       {showDeleteConfirm && (
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">

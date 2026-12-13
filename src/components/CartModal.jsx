@@ -1,27 +1,44 @@
-import { useState, useEffect, useContext, useRef } from 'react';
+import { useState, useEffect, useContext, useRef, useMemo } from 'react';
 import { AuthContext } from '../contexts/AuthContext';
 import { Link, useNavigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
-import { ShoppingCart, Minus, Plus, Trash2, X, Calendar, Clock, MapPin, Users } from 'lucide-react';
-import { getCart, removeFromCart as removeCartLine, setCartQuantity, getAvailableTimes, placeOrder, isAuthError } from '../api/backend';
-import ProductImage from './ProductImage';
+import { ShoppingCart, Minus, Plus, X, Calendar, Clock, MapPin, Users, ChevronDown, Trash2 } from 'lucide-react';
+import { listMenus, listProducts, getAvailableTimes, placeOrder, isAuthError } from '../api/backend';
 import { formatPrice, parseLocalDate, toLocalDateString } from '../utils/format';
+import { readCart, writeCart, clearCart } from '../utils/cart';
+import { menuPricePerPerson, serviceLabel, depositAmount, DEPOSIT_PERCENT } from '../shared/pricing';
+import { categoryLabel } from '../constants/categories';
+import MenuItemsList from './MenuItemsList';
+
+const inputClass = (invalid) =>
+  `pl-10 p-3 border rounded-lg bg-background text-foreground focus:ring-2 focus:ring-primary w-full transition ${
+    invalid ? 'border-red-500' : 'border-secondary'
+  }`;
+
+/** Orden de los extras: primero lo que más se agrega (bebidas), después el resto. */
+const EXTRA_ORDER = ['Beverages', 'Desserts', 'Breakfast', 'Lunch', 'Dinner', 'Combos'];
+const extraRank = (c) => {
+  const i = EXTRA_ORDER.indexOf(c);
+  return i < 0 ? EXTRA_ORDER.length : i;
+};
 
 function CartModal({ isOpen, onClose }) {
   const { user, loading: authLoading } = useContext(AuthContext);
-  const [cartItems, setCartItems] = useState([]);
+  const [cart, setCart] = useState(() => readCart());
+  const [menus, setMenus] = useState([]);
+  const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(false);
   const [loadingTimes, setLoadingTimes] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [updatingId, setUpdatingId] = useState(null);
   const [eventDate, setEventDate] = useState('');
   const [deliveryTime, setDeliveryTime] = useState('');
   const [address, setAddress] = useState('');
-  const [peopleCount, setPeopleCount] = useState('');
+  const [paymentPlan, setPaymentPlan] = useState('deposit');
   const [availableTimes, setAvailableTimes] = useState([]);
+  const [showExtras, setShowExtras] = useState(false);
   const [triedSubmit, setTriedSubmit] = useState(false);
   const navigate = useNavigate();
-  const firstInputRef = useRef(null);
+  const closeRef = useRef(null);
 
   const handleApiError = (prefix, error) => {
     console.error(prefix, error);
@@ -35,64 +52,52 @@ function CartModal({ isOpen, onClose }) {
   };
 
   useEffect(() => {
-    if (isOpen && firstInputRef.current) {
-      firstInputRef.current.focus();
-    }
+    if (isOpen) closeRef.current?.focus();
   }, [isOpen, loading]);
 
-  // Cerrar con Escape
   useEffect(() => {
     if (!isOpen) return undefined;
-    const onKeyDown = (e) => {
-      if (e.key === 'Escape') onClose();
-    };
+    const onKeyDown = (e) => e.key === 'Escape' && onClose();
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isOpen, onClose]);
 
+  // El pedido en armado puede cambiar desde la página de menús.
   useEffect(() => {
-    const fetchCartItems = async () => {
-      if (!user || user.role === 'admin' || !isOpen) {
-        setCartItems([]);
-        setLoading(false);
-        return;
-      }
+    const sync = () => setCart(readCart());
+    window.addEventListener('cartUpdated', sync);
+    return () => window.removeEventListener('cartUpdated', sync);
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen || !user || user.role === 'admin') return;
+    setCart(readCart());
+    let cancelled = false;
+    (async () => {
       setLoading(true);
       try {
-        const data = await getCart();
-        const items = data
-          .filter((item) => item.product)
-          .map((item) => ({
-            id: item.id,
-            productId: item.productId,
-            name: item.product.name || 'Sin nombre',
-            price:
-              typeof item.product.price === 'number'
-                ? item.product.price
-                : parseFloat(item.product.price) || 0,
-            imageUrl: item.product.imageUrl,
-            quantity: item.quantity || 1,
-          }));
-        setCartItems(items);
+        const [m, p] = await Promise.all([listMenus(), listProducts()]);
+        if (cancelled) return;
+        setMenus(m);
+        setProducts(p);
       } catch (error) {
-        handleApiError('Error al cargar el carrito', error);
+        if (!cancelled) handleApiError('Error al cargar tu pedido', error);
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
+    })();
+    return () => {
+      cancelled = true;
     };
-    fetchCartItems();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user, isOpen]);
+  }, [isOpen, user]);
 
   useEffect(() => {
     let cancelled = false;
-    const fetchAvailableTimes = async () => {
-      if (!eventDate || !user || user.role === 'admin') {
+    (async () => {
+      if (!eventDate || !user || user.role === 'admin' || !parseLocalDate(eventDate)) {
         setAvailableTimes([]);
         setDeliveryTime('');
-        return;
-      }
-      if (!parseLocalDate(eventDate)) {
         return;
       }
       setLoadingTimes(true);
@@ -109,344 +114,380 @@ function CartModal({ isOpen, onClose }) {
       } finally {
         if (!cancelled) setLoadingTimes(false);
       }
-    };
-    fetchAvailableTimes();
+    })();
     return () => {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [eventDate, user]);
 
-  const cartCount = cartItems.reduce((sum, item) => sum + item.quantity, 0);
-  const cartTotal = cartItems.reduce((sum, item) => sum + item.price * item.quantity, 0);
+  const menu = useMemo(() => menus.find((m) => m.id === cart?.menuId) || null, [menus, cart]);
+  const menuProductIds = useMemo(() => new Set(menu?.items.map((i) => i.productId)), [menu]);
+  const extraOptions = useMemo(
+    () =>
+      products
+        .filter((p) => !menuProductIds.has(p.id))
+        .sort((a, b) => extraRank(a.category) - extraRank(b.category) || a.name.localeCompare(b.name, 'es')),
+    [products, menuProductIds]
+  );
+  const extras = useMemo(
+    () =>
+      Object.entries(cart?.extras || {})
+        .map(([productId, quantity]) => ({ product: products.find((p) => p.id === productId), quantity }))
+        .filter((e) => e.product && e.quantity > 0),
+    [cart, products]
+  );
 
-  const removeFromCart = async (item) => {
-    setUpdatingId(item.id);
-    try {
-      await removeCartLine(item.id);
-      setCartItems((prev) => prev.filter((i) => i.id !== item.id));
-      toast.success('Producto eliminado del carrito');
-      window.dispatchEvent(new Event('cartUpdated'));
-    } catch (error) {
-      handleApiError('Error al eliminar el producto', error);
-    } finally {
-      setUpdatingId(null);
-    }
+  const people = parseInt(cart?.peopleCount, 10) || 0;
+  const perPerson = menu ? menuPricePerPerson(menu) : 0;
+  const menuTotal = perPerson * people;
+  const extrasSum = extras.reduce((s, e) => s + e.product.price * e.quantity, 0);
+  const total = menuTotal + extrasSum;
+  const deposit = depositAmount(total);
+  const payNow = paymentPlan === 'full' ? total : deposit;
+  const peopleInvalid = !menu || people < (menu.minPeople || 1) || people > 10000;
+
+  const update = (patch) => {
+    const next = { ...cart, ...patch };
+    setCart(next);
+    writeCart(next);
   };
-
-  const updateQuantity = async (item, newQuantity) => {
-    if (newQuantity < 1) {
-      removeFromCart(item);
-      return;
-    }
-    setUpdatingId(item.id);
-    try {
-      await setCartQuantity(item.id, newQuantity);
-      setCartItems((prev) =>
-        prev.map((i) => (i.id === item.id ? { ...i, quantity: newQuantity } : i))
-      );
-      window.dispatchEvent(new Event('cartUpdated'));
-    } catch (error) {
-      handleApiError('Error al actualizar la cantidad', error);
-    } finally {
-      setUpdatingId(null);
-    }
+  const setExtra = (product, quantity) => {
+    const q = Math.max(0, Math.min(quantity, product.stock, 1000));
+    const next = { ...(cart.extras || {}) };
+    if (q > 0) next[product.id] = q;
+    else delete next[product.id];
+    update({ extras: next });
   };
 
   const handleCheckout = async () => {
-    if (!user) {
-      toast.error('Por favor, inicia sesión para realizar el pedido.');
-      navigate('/login');
-      return;
-    }
-    if (!eventDate || !deliveryTime || !address.trim() || !peopleCount || cartItems.length === 0) {
+    if (!menu) return;
+    if (!eventDate || !deliveryTime || !address.trim() || peopleInvalid) {
       setTriedSubmit(true);
-      toast.error('Completa los datos del evento marcados en rojo.');
+      toast.error(
+        peopleInvalid && people > 0 && people < menu.minPeople
+          ? `Este menú es para ${menu.minPeople} personas o más.`
+          : 'Completa los datos marcados en rojo.'
+      );
       return;
     }
-    const date = parseLocalDate(eventDate);
-    if (!date) {
-      toast.error('La fecha del evento es inválida.');
-      return;
-    }
-    if (eventDate < toLocalDateString()) {
+    if (!parseLocalDate(eventDate) || eventDate < toLocalDateString()) {
       toast.error('La fecha del evento no puede ser anterior a hoy.');
-      return;
-    }
-    const people = parseInt(peopleCount, 10);
-    if (isNaN(people) || people < 1) {
-      toast.error('El número de personas debe ser mayor a 0.');
       return;
     }
     setSubmitting(true);
     try {
-      // El servidor arma el pedido desde el carrito guardado y calcula precios,
-      // total y usuario: el cliente solo envía los datos del evento.
-      await placeOrder({ eventDate, deliveryTime, address: address.trim(), peopleCount: people });
-      setCartItems([]);
+      // La base recalcula precios, total y stock: aquí solo van las elecciones del cliente.
+      const result = await placeOrder({
+        menuId: menu.id,
+        peopleCount: people,
+        eventDate,
+        deliveryTime,
+        address: address.trim(),
+        extras: extras.map((e) => ({ productId: e.product.id, quantity: e.quantity })),
+        paymentPlan,
+      });
+      clearCart();
       setEventDate('');
       setDeliveryTime('');
       setAddress('');
-      setPeopleCount('');
+      setPaymentPlan('deposit');
       setTriedSubmit(false);
-      window.dispatchEvent(new Event('cartUpdated'));
-      toast.success('¡Pedido recibido! Te avisaremos cuando lo confirmemos.');
+      toast.success(
+        `¡Pedido recibido! Para reservarlo, el pago ${paymentPlan === 'full' ? 'total' : `del abono (${DEPOSIT_PERCENT}%)`} es de ${formatPrice(result?.dueNow ?? payNow)}. Te contactaremos para coordinarlo.`,
+        { autoClose: 9000 }
+      );
       onClose();
       navigate('/orders');
     } catch (error) {
-      handleApiError('Error al realizar el pedido', error);
+      handleApiError('No se pudo hacer el pedido', error);
     } finally {
       setSubmitting(false);
     }
   };
 
-  if (!isOpen || !user || user.role === 'admin' || authLoading) {
-    return null;
-  }
+  if (!isOpen || !user || user.role === 'admin' || authLoading) return null;
+
+  const emptyState = (
+    <div className="flex flex-col items-center justify-center flex-grow p-6 text-center animate-fade-in">
+      <ShoppingCart className="w-16 h-16 text-muted mb-4" />
+      <p className="text-xl font-headline font-semibold mb-2">Aún no eliges un menú</p>
+      <p className="text-muted mb-6">Elige un desayuno, almuerzo o cena y aquí armas tu pedido.</p>
+      <Link to="/products" onClick={onClose} className="px-6 py-3 bg-primary rounded-lg shadow-md hover:bg-primary/90">
+        Ver menús
+      </Link>
+    </div>
+  );
 
   return (
     <div
-      className="fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center z-50 font-sans transition-opacity duration-300"
+      className="fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center z-50 font-sans"
       role="dialog"
       aria-modal="true"
-      aria-label="Carrito de compras"
+      aria-label="Tu pedido"
       onClick={onClose}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="relative bg-background dark:bg-dark-background rounded-xl w-full max-w-lg mx-4 flex flex-col max-h-[90vh] shadow-xl animate-slide-in"
+        className="relative bg-background rounded-xl w-full max-w-lg mx-4 flex flex-col max-h-[92vh] shadow-xl animate-slide-in"
       >
-        <div className="p-6 border-b border-secondary dark:border-dark-secondary">
-          <h2 className="text-2xl font-headline font-bold text-foreground dark:text-dark-foreground">
-            Tu Carrito
-          </h2>
-          <p className="text-sm text-muted dark:text-dark-muted">
-            Revisa tus productos y agenda tu evento
-          </p>
+        <div className="p-6 border-b border-secondary">
+          <h2 className="text-2xl font-headline font-bold">Tu pedido</h2>
+          <p className="text-sm text-muted">Personas, extras, fecha y lugar de tu evento</p>
           <button
             onClick={onClose}
-            ref={firstInputRef}
-            className="absolute top-4 right-4 text-muted dark:text-dark-muted hover:text-primary dark:hover:text-dark-primary transition-colors duration-200"
-            aria-label="Cerrar carrito"
+            ref={closeRef}
+            className="absolute top-4 right-4 text-muted hover:text-primary"
+            aria-label="Cerrar pedido"
           >
             <X className="w-7 h-7" />
           </button>
         </div>
+
         {loading ? (
-          <div className="p-6 text-center text-muted dark:text-dark-muted animate-pulse">
+          <div className="p-6 text-center text-muted animate-pulse">
             <ShoppingCart className="w-12 h-12 mx-auto mb-4" />
-            <p className="text-lg">Cargando carrito...</p>
+            <p className="text-lg">Cargando tu pedido…</p>
           </div>
-        ) : cartItems.length > 0 ? (
+        ) : !cart || !menu ? (
+          emptyState
+        ) : (
           <>
             <div className="flex-grow overflow-y-auto p-6 space-y-6">
-              <div className="space-y-4">
-                {cartItems.map((item) => (
-                  <div
-                    key={item.id}
-                    className="flex items-center gap-4 pb-4 border-b border-secondary dark:border-dark-secondary"
-                    aria-label={`Producto ${item.name}`}
+              {/* Menú elegido */}
+              <section aria-label="Menú elegido" className="rounded-lg border border-secondary p-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="text-xs font-medium uppercase tracking-wide text-muted">{serviceLabel(menu.serviceType)}</p>
+                    <h3 className="text-lg font-headline font-bold">{menu.name}</h3>
+                  </div>
+                  <div className="text-right">
+                    <p className="font-semibold">{formatPrice(perPerson)}</p>
+                    <p className="text-xs text-muted">por persona</p>
+                  </div>
+                </div>
+                <MenuItemsList items={menu.items} className="mt-2" />
+                <div className="mt-3 flex gap-4 text-sm">
+                  <Link to="/products" onClick={onClose} className="text-primary font-medium hover:underline">
+                    Cambiar menú
+                  </Link>
+                  <button
+                    onClick={() => {
+                      clearCart();
+                      toast.info('Quitaste el menú de tu pedido.');
+                    }}
+                    className="inline-flex items-center gap-1 text-muted hover:text-red-600"
                   >
-                    <ProductImage
-                      src={item.imageUrl}
-                      size="48x48"
-                      alt={item.name}
-                      className="w-12 h-12 rounded-lg object-cover"
-                    />
-                    <div className="flex-grow">
-                      <p className="font-semibold text-foreground dark:text-dark-foreground">{item.name}</p>
-                      <p className="text-sm text-muted dark:text-dark-muted">
-                        {formatPrice(item.price)} c/u
-                        {item.quantity > 1 && <> · <span className="font-medium text-foreground">{formatPrice(item.price * item.quantity)}</span></>}
-                      </p>
-                      <div className="flex items-center gap-2 mt-2">
-                        <button
-                          onClick={() => updateQuantity(item, item.quantity - 1)}
-                          disabled={updatingId === item.id}
-                          className="p-1.5 bg-secondary dark:bg-dark-secondary text-foreground dark:text-dark-foreground rounded-md hover:bg-primary dark:hover:bg-dark-primary hover:text-foreground dark:hover:text-dark-foreground transition-colors duration-200"
-                          aria-label={`Reducir cantidad de ${item.name}`}
-                        >
-                          <Minus className="w-4 h-4" />
-                        </button>
-                        <span className="w-6 text-center text-sm font-medium" aria-live="polite">{item.quantity}</span>
-                        <button
-                          onClick={() => updateQuantity(item, item.quantity + 1)}
-                          disabled={updatingId === item.id}
-                          className="p-1.5 bg-secondary dark:bg-dark-secondary text-foreground dark:text-dark-foreground rounded-md hover:bg-primary dark:hover:bg-dark-primary hover:text-foreground dark:hover:text-dark-foreground transition-colors duration-200"
-                          aria-label={`Aumentar cantidad de ${item.name}`}
-                        >
-                          <Plus className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </div>
-                    <button
-                      onClick={() => removeFromCart(item)}
-                      disabled={updatingId === item.id}
-                      className="text-muted dark:text-dark-muted hover:text-red-500 dark:hover:text-red-400 transition-colors duration-200"
-                      aria-label={`Eliminar ${item.name} del carrito`}
-                    >
-                      <Trash2 className="w-5 h-5" />
-                    </button>
-                  </div>
-                ))}
+                    <Trash2 className="w-4 h-4" /> Quitar
+                  </button>
+                </div>
+              </section>
+
+              {/* Personas */}
+              <div>
+                <label htmlFor="peopleCount" className="block text-sm font-medium text-muted mb-1">
+                  ¿Cuántas personas? <span className="font-normal">(mínimo {menu.minPeople})</span>
+                </label>
+                <div className="relative">
+                  <Users className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted" />
+                  <input
+                    id="peopleCount"
+                    type="number"
+                    inputMode="numeric"
+                    min={menu.minPeople}
+                    max="10000"
+                    value={cart.peopleCount}
+                    onChange={(e) => update({ peopleCount: e.target.value })}
+                    className={inputClass((triedSubmit || people > 0) && peopleInvalid)}
+                    aria-invalid={peopleInvalid}
+                  />
+                </div>
+                {people > 0 && people < menu.minPeople && (
+                  <p className="mt-1 text-sm text-red-600">Este menú es para {menu.minPeople} personas o más.</p>
+                )}
               </div>
-              <div className="mt-6">
-                <h3 className="text-lg font-headline font-semibold text-foreground dark:text-dark-foreground mb-4">
-                  Detalles del Evento
-                </h3>
-                <div className="grid gap-4">
-                  <div>
-                    <label
-                      htmlFor="eventDate"
-                      className="block text-sm font-medium text-muted dark:text-dark-muted mb-1"
-                    >
-                      Fecha del Evento
-                    </label>
-                    <div className="relative">
-                      <Calendar className="absolute left-3 top-1/2 transform -translate-y-1/2 w-5 h-5 text-muted dark:text-dark-muted" />
-                      <input
-                        id="eventDate"
-                        type="date"
-                        value={eventDate}
-                        onChange={(e) => setEventDate(e.target.value)}
-                        min={toLocalDateString()}
-                        className={`pl-10 p-3 border rounded-lg bg-background dark:bg-dark-background text-foreground dark:text-dark-foreground focus:ring-2 focus:ring-primary dark:focus:ring-dark-primary w-full transition ${
-                          triedSubmit && !eventDate ? 'border-red-500 dark:border-red-400' : 'border-secondary dark:border-dark-secondary'
-                        }`}
-                        required
-                        aria-required="true"
-                      />
-                    </div>
+
+              {/* Extras */}
+              <section aria-label="Extras">
+                <button
+                  onClick={() => setShowExtras((v) => !v)}
+                  className="w-full flex items-center justify-between rounded-lg bg-secondary/60 px-4 py-3 text-left"
+                  aria-expanded={showExtras}
+                >
+                  <span>
+                    <span className="font-medium">Agregar extras</span>
+                    <span className="block text-xs text-muted">Jugos, bebidas, agua u otros productos que no trae el menú</span>
+                  </span>
+                  <span className="flex items-center gap-2 text-sm">
+                    {extras.length > 0 && <span className="font-semibold">{formatPrice(extrasSum)}</span>}
+                    <ChevronDown className={`w-5 h-5 transition-transform ${showExtras ? 'rotate-180' : ''}`} />
+                  </span>
+                </button>
+                {(showExtras ? extraOptions : extras.map((e) => e.product)).length > 0 && (
+                  <ul className="mt-2 divide-y divide-secondary">
+                    {(showExtras ? extraOptions : extras.map((e) => e.product)).map((p) => {
+                      const q = cart.extras?.[p.id] || 0;
+                      return (
+                        <li key={p.id} className="flex items-center gap-3 py-2" aria-label={`Extra ${p.name}`}>
+                          <div className="flex-1 min-w-0">
+                            <p className="truncate">{p.name}</p>
+                            <p className="text-xs text-muted">
+                              {categoryLabel(p.category)} · {formatPrice(p.price)} c/u
+                              {p.stock === 0 && <span className="text-red-600"> · sin stock</span>}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <button
+                              onClick={() => setExtra(p, q - 1)}
+                              disabled={q === 0}
+                              className="p-1.5 bg-secondary rounded-md hover:bg-primary disabled:opacity-40"
+                              aria-label={`Quitar una unidad de ${p.name}`}
+                            >
+                              <Minus className="w-4 h-4" />
+                            </button>
+                            <span className="w-8 text-center text-sm font-medium tabular-nums" aria-live="polite">
+                              {q}
+                            </span>
+                            <button
+                              onClick={() => setExtra(p, q + 1)}
+                              disabled={q >= p.stock}
+                              className="p-1.5 bg-secondary rounded-md hover:bg-primary disabled:opacity-40"
+                              aria-label={`Agregar una unidad de ${p.name}`}
+                            >
+                              <Plus className="w-4 h-4" />
+                            </button>
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </section>
+
+              {/* Fecha, hora y lugar */}
+              <section className="grid gap-4" aria-label="Datos del evento">
+                <h3 className="text-lg font-headline font-semibold">Fecha y lugar</h3>
+                <div>
+                  <label htmlFor="eventDate" className="block text-sm font-medium text-muted mb-1">
+                    Fecha del evento
+                  </label>
+                  <div className="relative">
+                    <Calendar className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted" />
+                    <input
+                      id="eventDate"
+                      type="date"
+                      value={eventDate}
+                      onChange={(e) => setEventDate(e.target.value)}
+                      min={toLocalDateString()}
+                      className={inputClass(triedSubmit && !eventDate)}
+                      required
+                    />
                   </div>
-                  <div>
-                    <label
-                      htmlFor="deliveryTime"
-                      className="block text-sm font-medium text-muted dark:text-dark-muted mb-1"
-                    >
-                      Hora de Entrega
-                    </label>
-                    <div className="relative">
-                      <Clock className="absolute left-3 top-1/2 transform -translate-y-1/2 w-5 h-5 text-muted dark:text-dark-muted" />
-                      {loadingTimes ? (
-                        <div className="p-3 text-muted dark:text-dark-muted animate-pulse">
-                          Cargando horarios...
-                        </div>
-                      ) : (
-                        <select
-                          id="deliveryTime"
-                          value={deliveryTime}
-                          onChange={(e) => setDeliveryTime(e.target.value)}
-                          disabled={!eventDate}
-                          className={`pl-10 p-3 border rounded-lg bg-background dark:bg-dark-background text-foreground dark:text-dark-foreground focus:ring-2 focus:ring-primary dark:focus:ring-dark-primary w-full transition ${
-                            triedSubmit && !deliveryTime ? 'border-red-500 dark:border-red-400' : 'border-secondary dark:border-dark-secondary'
-                          }`}
-                          required
-                          aria-required="true"
-                        >
-                          <option value="">{eventDate ? 'Selecciona una hora' : 'Primero elige la fecha'}</option>
-                          {availableTimes.length === 0 ? (
-                            <option value="" disabled>No hay horarios disponibles</option>
-                          ) : (
-                            availableTimes.map((time) => (
-                              <option key={time} value={time}>
-                                {time}
-                              </option>
-                            ))
-                          )}
-                        </select>
-                      )}
-                    </div>
+                </div>
+                <div>
+                  <label htmlFor="deliveryTime" className="block text-sm font-medium text-muted mb-1">
+                    Hora de entrega
+                  </label>
+                  <div className="relative">
+                    <Clock className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted" />
+                    {loadingTimes ? (
+                      <div className="p-3 pl-10 text-muted animate-pulse">Cargando horarios…</div>
+                    ) : (
+                      <select
+                        id="deliveryTime"
+                        value={deliveryTime}
+                        onChange={(e) => setDeliveryTime(e.target.value)}
+                        disabled={!eventDate}
+                        className={inputClass(triedSubmit && !deliveryTime)}
+                        required
+                      >
+                        <option value="">{eventDate ? 'Selecciona una hora' : 'Primero elige la fecha'}</option>
+                        {availableTimes.map((time) => (
+                          <option key={time} value={time}>
+                            {time}
+                          </option>
+                        ))}
+                      </select>
+                    )}
                   </div>
                   {eventDate && !loadingTimes && availableTimes.length === 0 && (
-                    <p className="-mt-2 text-sm text-amber-700" role="status">
+                    <p className="mt-1 text-sm text-amber-700" role="status">
                       No quedan horarios para esa fecha. Prueba con otro día.
                     </p>
                   )}
-                  <div>
-                    <label
-                      htmlFor="address"
-                      className="block text-sm font-medium text-muted dark:text-dark-muted mb-1"
-                    >
-                      Dirección del Evento
-                    </label>
-                    <div className="relative">
-                      <MapPin className="absolute left-3 top-1/2 transform -translate-y-1/2 w-5 h-5 text-muted dark:text-dark-muted" />
-                      <input
-                        id="address"
-                        type="text"
-                        placeholder="Ingresa la dirección"
-                        value={address}
-                        onChange={(e) => setAddress(e.target.value)}
-                        className={`pl-10 p-3 border rounded-lg bg-background dark:bg-dark-background text-foreground dark:text-dark-foreground focus:ring-2 focus:ring-primary dark:focus:ring-dark-primary w-full transition ${
-                          triedSubmit && !address.trim() ? 'border-red-500 dark:border-red-400' : 'border-secondary dark:border-dark-secondary'
-                        }`}
-                        required
-                        aria-required="true"
-                      />
-                    </div>
-                  </div>
-                  <div>
-                    <label
-                      htmlFor="peopleCount"
-                      className="block text-sm font-medium text-muted dark:text-dark-muted mb-1"
-                    >
-                      Número de Personas
-                    </label>
-                    <div className="relative">
-                      <Users className="absolute left-3 top-1/2 transform -translate-y-1/2 w-5 h-5 text-muted dark:text-dark-muted" />
-                      <input
-                        id="peopleCount"
-                        type="number"
-                        placeholder="Ingresa el número de personas"
-                        value={peopleCount}
-                        onChange={(e) => setPeopleCount(e.target.value)}
-                        min="1"
-                        max="10000"
-                        inputMode="numeric"
-                        className={`pl-10 p-3 border rounded-lg bg-background dark:bg-dark-background text-foreground dark:text-dark-foreground focus:ring-2 focus:ring-primary dark:focus:ring-dark-primary w-full transition ${
-                          triedSubmit && !peopleCount ? 'border-red-500 dark:border-red-400' : 'border-secondary dark:border-dark-secondary'
-                        }`}
-                        required
-                        aria-required="true"
-                      />
-                    </div>
+                </div>
+                <div>
+                  <label htmlFor="address" className="block text-sm font-medium text-muted mb-1">
+                    Dirección del evento
+                  </label>
+                  <div className="relative">
+                    <MapPin className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted" />
+                    <input
+                      id="address"
+                      type="text"
+                      placeholder="Calle, número y comuna"
+                      value={address}
+                      onChange={(e) => setAddress(e.target.value)}
+                      className={inputClass(triedSubmit && !address.trim())}
+                      required
+                    />
                   </div>
                 </div>
-              </div>
+              </section>
+
+              {/* Pago */}
+              <fieldset className="space-y-2">
+                <legend className="text-lg font-headline font-semibold mb-2">Forma de pago</legend>
+                <label className={`flex gap-3 rounded-lg border p-3 cursor-pointer ${paymentPlan === 'deposit' ? 'border-primary bg-primary/10' : 'border-secondary'}`}>
+                  <input type="radio" name="paymentPlan" value="deposit" checked={paymentPlan === 'deposit'} onChange={() => setPaymentPlan('deposit')} className="mt-1" />
+                  <span>
+                    <span className="font-medium">Abono del {DEPOSIT_PERCENT}% ahora</span>
+                    <span className="block text-sm text-muted">
+                      {formatPrice(deposit)} para reservar y {formatPrice(total - deposit)} el día de la entrega
+                    </span>
+                  </span>
+                </label>
+                <label className={`flex gap-3 rounded-lg border p-3 cursor-pointer ${paymentPlan === 'full' ? 'border-primary bg-primary/10' : 'border-secondary'}`}>
+                  <input type="radio" name="paymentPlan" value="full" checked={paymentPlan === 'full'} onChange={() => setPaymentPlan('full')} className="mt-1" />
+                  <span>
+                    <span className="font-medium">Pagar el total ahora</span>
+                    <span className="block text-sm text-muted">{formatPrice(total)} y no pagas nada el día de la entrega</span>
+                  </span>
+                </label>
+              </fieldset>
             </div>
-            <div className="p-6 border-t border-secondary dark:border-dark-secondary">
-              <div className="flex justify-between items-center font-semibold text-lg mb-4 text-foreground dark:text-dark-foreground">
-                <span>Total ({cartCount} ítems)</span>
-                <span>{formatPrice(cartTotal)}</span>
+
+            {/* Resumen */}
+            <div className="p-6 border-t border-secondary space-y-1 text-sm">
+              <div className="flex justify-between">
+                <span>
+                  {menu.name}: {formatPrice(perPerson)} × {people || 0} personas
+                </span>
+                <span>{formatPrice(menuTotal)}</span>
+              </div>
+              {extras.length > 0 && (
+                <div className="flex justify-between">
+                  <span>Extras ({extras.reduce((s, e) => s + e.quantity, 0)})</span>
+                  <span>{formatPrice(extrasSum)}</span>
+                </div>
+              )}
+              <div className="flex justify-between font-semibold text-lg pt-1">
+                <span>Total</span>
+                <span>{formatPrice(total)}</span>
+              </div>
+              <div className="flex justify-between text-primary font-semibold">
+                <span>{paymentPlan === 'full' ? 'A pagar ahora (total)' : `A pagar ahora (${DEPOSIT_PERCENT}%)`}</span>
+                <span>{formatPrice(payNow)}</span>
               </div>
               <button
                 onClick={handleCheckout}
-                className="w-full bg-primary text-foreground dark:bg-dark-primary dark:text-dark-foreground px-4 py-3 rounded-lg hover:bg-primary/90 dark:hover:bg-dark-primary/90 transition-shadow duration-300 shadow-md disabled:bg-gray-400 dark:disabled:bg-gray-600 disabled:cursor-not-allowed"
-                disabled={loading || loadingTimes || submitting || cartItems.length === 0}
-                aria-label="Realizar pedido"
+                className="mt-3 w-full bg-primary px-4 py-3 rounded-lg hover:bg-primary/90 shadow-md disabled:bg-gray-400 disabled:cursor-not-allowed"
+                disabled={loadingTimes || submitting}
               >
-                {submitting ? 'Enviando pedido...' : 'Realizar Pedido'}
+                {submitting ? 'Enviando pedido…' : 'Confirmar pedido'}
               </button>
             </div>
           </>
-        ) : (
-          <div className="flex flex-col items-center justify-center flex-grow p-6 text-center animate-fade-in">
-            <ShoppingCart className="w-16 h-16 text-muted dark:text-dark-muted mb-4" />
-            <p className="text-xl font-headline font-semibold text-foreground dark:text-dark-foreground mb-2">
-              Tu carrito está vacío
-            </p>
-            <p className="text-muted dark:text-dark-muted mb-6">
-              Añade productos desde el menú para comenzar.
-            </p>
-            <Link
-              to="/products"
-              className="px-6 py-3 bg-primary text-foreground dark:bg-dark-primary dark:text-dark-foreground rounded-lg hover:bg-primary/90 dark:hover:bg-dark-primary/90 transition-shadow duration-300 shadow-md"
-              onClick={onClose}
-              aria-label="Explorar menú"
-            >
-              Explorar Menú
-            </Link>
-          </div>
         )}
       </div>
     </div>

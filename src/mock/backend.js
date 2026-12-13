@@ -1,10 +1,11 @@
 /**
  * Versión simulada de src/api/backend.js (mismas funciones y mismas reglas de
- * negocio que la Lambda placeOrder), para `npm run dev:mock`.
+ * negocio que place_menu_order en supabase/schema.sql), para el modo demo.
  */
 import { db, save, delay, currentUser } from './store';
 import { DELIVERY_SLOTS, MAX_ORDERS_PER_SLOT, MIN_LEAD_MINUTES } from '../shared/rules';
 import { nowInBusinessTz, slotToMinutes, isValidDateString } from '../shared/rules';
+import { menuPricePerPerson, dueNow } from '../shared/pricing';
 
 export class ApiError extends Error {
   constructor(message, code) {
@@ -59,37 +60,50 @@ export async function deleteProduct(id) {
   save();
 }
 
-// ---------- carrito ----------
-const myLines = (u) => db().cart.filter((l) => l.owner === u.uid);
-export async function getCart() {
-  await delay();
-  const u = requireUser();
+// ---------- menús ----------
+function withProducts(m) {
   const byId = new Map(db().products.map((p) => [p.id, p]));
-  return myLines(u).map((l) => ({ id: l.id, productId: l.productId, quantity: l.quantity, product: clone(byId.get(l.productId) || null) }));
+  return {
+    ...m,
+    items: m.items
+      .map((i) => ({ ...i, product: byId.get(i.productId) || null }))
+      .filter((i) => i.product)
+      .sort((a, b) => a.product.name.localeCompare(b.product.name, 'es')),
+  };
 }
-export async function getCartCount() {
-  await delay(100);
-  return myLines(requireUser()).reduce((s, l) => s + l.quantity, 0);
-}
-export async function addToCart(productId, quantity = 1) {
+const cleanItems = (items) =>
+  (items || []).map((i) => ({ productId: i.productId, portions: Number(i.portions) })).filter((i) => i.portions > 0);
+
+export async function listMenus() {
   await delay();
-  const u = requireUser();
-  const line = myLines(u).find((l) => l.productId === productId);
-  if (line) line.quantity += quantity;
-  else db().cart.push({ id: crypto.randomUUID(), owner: u.uid, productId, quantity });
+  const u = currentUser();
+  const list = db().menus.filter((m) => m.active || u?.role === 'admin');
+  return clone(list.map(withProducts)).sort((a, b) => a.name.localeCompare(b.name, 'es'));
+}
+export async function createMenu(input) {
+  await delay();
+  requireAdmin();
+  if (!input.name?.trim()) throw new ApiError('El menú necesita un nombre');
+  const now = new Date().toISOString();
+  const m = { id: crypto.randomUUID(), active: true, minPeople: 1, description: '', ...input, items: cleanItems(input.items), createdAt: now, updatedAt: now };
+  db().menus.push(m);
   save();
+  return clone(withProducts(m));
 }
-export async function setCartQuantity(id, quantity) {
+export async function updateMenu(id, input) {
   await delay();
-  const u = requireUser();
-  const line = myLines(u).find((l) => l.id === id);
-  if (line) line.quantity = quantity;
+  requireAdmin();
+  const list = db().menus;
+  const i = list.findIndex((m) => m.id === id);
+  if (i < 0) throw new ApiError('Menú no encontrado');
+  list[i] = touch({ ...list[i], ...input, items: input.items ? cleanItems(input.items) : list[i].items });
   save();
+  return clone(withProducts(list[i]));
 }
-export async function removeFromCart(id) {
+export async function deleteMenu(id) {
   await delay();
-  const u = requireUser();
-  db().cart = db().cart.filter((l) => !(l.id === id && l.owner === u.uid));
+  requireAdmin();
+  db().menus = db().menus.filter((m) => m.id !== id);
   save();
 }
 
@@ -107,27 +121,38 @@ export async function getAvailableTimes(date) {
   });
 }
 
-export async function placeOrder({ eventDate, deliveryTime, address, peopleCount }) {
+export async function placeOrder({ menuId, peopleCount, eventDate, deliveryTime, address, extras = [], paymentPlan = 'deposit' }) {
   await delay(700);
   const u = requireUser();
+  const stored = db().menus.find((m) => m.id === menuId && m.active);
+  if (!stored) throw new ApiError('Ese menú ya no está disponible');
+  const menu = withProducts(stored);
+  if (!Number.isInteger(peopleCount) || peopleCount < 1 || peopleCount > 10000) throw new ApiError('Número de personas inválido');
+  if (peopleCount < menu.minPeople) throw new ApiError(`Este menú es para ${menu.minPeople} personas o más`);
   if (!isValidDateString(eventDate)) throw new ApiError('Fecha inválida (YYYY-MM-DD)');
   if (!DELIVERY_SLOTS.includes(deliveryTime)) throw new ApiError('Horario inválido');
   const addr = (address || '').trim();
   if (addr.length < 5 || addr.length > 300) throw new ApiError('Dirección inválida');
-  if (!Number.isInteger(peopleCount) || peopleCount < 1 || peopleCount > 10000) throw new ApiError('Número de personas inválido');
+  if (!['deposit', 'full'].includes(paymentPlan)) throw new ApiError('Forma de pago inválida');
+  if (!Array.isArray(extras) || extras.length > 30) throw new ApiError('Extras inválidos');
   if (!(await getAvailableTimes(eventDate)).includes(deliveryTime)) throw new ApiError('Ese horario ya no está disponible, elige otro');
-  const lines = myLines(u);
-  if (!lines.length) throw new ApiError('Tu carrito está vacío');
-  const items = lines.map((l) => {
-    const p = db().products.find((x) => x.id === l.productId);
-    if (!p) throw new ApiError('Un producto de tu carrito ya no existe');
-    if (p.stock < l.quantity) throw new ApiError(`No hay stock suficiente de "${p.name}"`);
-    return { productId: p.id, name: p.name, price: p.price, quantity: l.quantity, imageUrl: p.imageUrl };
+  if (!menu.items.length) throw new ApiError('Ese menú no tiene productos');
+
+  const qty = new Map();
+  extras.forEach((e) => qty.set(e.productId, (qty.get(e.productId) || 0) + e.quantity));
+  const extraLines = [...qty].map(([productId, quantity]) => {
+    const p = db().products.find((x) => x.id === productId);
+    if (!p) throw new ApiError('Un extra ya no existe');
+    if (!Number.isInteger(quantity) || quantity < 1 || quantity > 1000) throw new ApiError(`Cantidad inválida para "${p.name}"`);
+    if (p.stock < quantity) throw new ApiError(`No hay stock suficiente de "${p.name}"`);
+    return { productId: p.id, name: p.name, price: p.price, quantity, imageUrl: p.imageUrl };
   });
-  items.forEach((it) => (db().products.find((x) => x.id === it.productId).stock -= it.quantity));
+  extraLines.forEach((l) => (db().products.find((x) => x.id === l.productId).stock -= l.quantity));
   const key = `${eventDate}#${deliveryTime}`;
   db().slots[key] = (db().slots[key] || 0) + 1;
-  db().cart = db().cart.filter((l) => l.owner !== u.uid);
+
+  const pricePerPerson = menuPricePerPerson(menu);
+  const total = pricePerPerson * peopleCount + extraLines.reduce((s, l) => s + l.price * l.quantity, 0);
   const now = new Date().toISOString();
   const order = {
     id: crypto.randomUUID(),
@@ -138,15 +163,22 @@ export async function placeOrder({ eventDate, deliveryTime, address, peopleCount
     deliveryTime,
     address: addr,
     peopleCount,
-    items,
-    total: items.reduce((s, it) => s + it.price * it.quantity, 0),
+    items: menu.items.map((i) => ({ productId: i.productId, name: i.product.name, price: i.product.price, portions: i.portions, imageUrl: i.product.imageUrl })),
+    total,
+    menuId: menu.id,
+    menuName: menu.name,
+    serviceType: menu.serviceType,
+    pricePerPerson,
+    extras: extraLines,
+    paymentPlan,
+    amountPaid: 0,
     status: 'Pending',
     createdAt: now,
     updatedAt: now,
   };
   db().orders.push(order);
   save();
-  return { id: order.id, total: order.total, status: order.status, eventDate, deliveryTime };
+  return { id: order.id, total, status: order.status, eventDate, deliveryTime, paymentPlan, dueNow: dueNow(total, paymentPlan) };
 }
 
 export async function listOrders() {
@@ -161,6 +193,16 @@ export async function updateOrderStatus(id, status) {
   const o = db().orders.find((x) => x.id === id);
   if (!o) throw new ApiError('Pedido no encontrado');
   Object.assign(o, touch({ status }));
+  save();
+  return clone(o);
+}
+export async function updateOrderPayment(id, amountPaid) {
+  await delay();
+  requireAdmin();
+  const o = db().orders.find((x) => x.id === id);
+  if (!o) throw new ApiError('Pedido no encontrado');
+  if (!Number.isInteger(amountPaid) || amountPaid < 0 || amountPaid > o.total) throw new ApiError('Monto pagado inválido');
+  Object.assign(o, touch({ amountPaid }));
   save();
   return clone(o);
 }

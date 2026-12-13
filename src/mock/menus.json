@@ -1,0 +1,12 @@
+[
+  { "name": "Desayuno Criollo", "serviceType": "Breakfast", "description": "Sándwich de lomo saltado en pan ciabatta, acompañado de chicha morada.", "minPeople": 10,
+    "items": [["Sandwich de Lomo Saltado", 1], ["Chicha Morada", 1]] },
+  { "name": "Desayuno Chileno", "serviceType": "Breakfast", "description": "Sándwich chacarero recién hecho, acompañado de chicha morada.", "minPeople": 10,
+    "items": [["Sándwich Chacarero", 1], ["Chicha Morada", 1]] },
+  { "name": "Almuerzo Peruano", "serviceType": "Lunch", "description": "Papa a la huancaína de entrada, arroz con pollo de fondo y chicha morada.", "minPeople": 10,
+    "items": [["Papa a la Huancaína", 1], ["Arroz con Pollo", 1], ["Chicha Morada", 1]] },
+  { "name": "Almuerzo Fusión", "serviceType": "Lunch", "description": "Ensalada César de entrada y arroz chaufa de fondo.", "minPeople": 10,
+    "items": [["Ensalada César Clásica", 1], ["Arroz Chaufa", 1]] },
+  { "name": "Cena Tradicional", "serviceType": "Dinner", "description": "Caldo de gallina de entrada y fetuccini a la huancaína con lomo saltado.", "minPeople": 10,
+    "items": [["Caldo de Gallina", 1], ["Fetuccini a la Huancaína con Lomo Saltado", 1]] }
+]

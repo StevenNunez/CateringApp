@@ -62,6 +62,33 @@ const fromProduct = (p) => {
   Object.keys(row).forEach((k) => row[k] === undefined && delete row[k]);
   return row;
 };
+const toMenu = (r) =>
+  r && {
+    id: r.id,
+    name: r.name,
+    serviceType: r.service_type,
+    description: r.description,
+    imageUrl: r.image_url,
+    minPeople: r.min_people,
+    active: r.active,
+    items: (r.menu_items || [])
+      .map((i) => ({ productId: i.product_id, portions: Number(i.portions), product: toProduct(i.products) || null }))
+      .sort((a, b) => (a.product?.name || '').localeCompare(b.product?.name || '', 'es')),
+    createdAt: r.created_at,
+    updatedAt: r.updated_at,
+  };
+const fromMenu = (m) => {
+  const row = {
+    name: m.name,
+    service_type: m.serviceType,
+    description: m.description,
+    image_url: m.imageUrl,
+    min_people: m.minPeople,
+    active: m.active,
+  };
+  Object.keys(row).forEach((k) => row[k] === undefined && delete row[k]);
+  return row;
+};
 const toOrder = (r) => ({
   id: r.id,
   userId: r.user_id,
@@ -73,6 +100,13 @@ const toOrder = (r) => ({
   peopleCount: r.people_count,
   items: r.items || [],
   total: r.total,
+  menuId: r.menu_id,
+  menuName: r.menu_name,
+  serviceType: r.service_type,
+  pricePerPerson: r.price_per_person,
+  extras: r.extras || [],
+  paymentPlan: r.payment_plan,
+  amountPaid: r.amount_paid || 0,
   status: r.status,
   createdAt: r.created_at,
   updatedAt: r.updated_at,
@@ -95,36 +129,40 @@ export async function deleteProduct(id) {
   unwrap(await supabase.from('products').delete().eq('id', id));
 }
 
-// ---------- carrito ----------
-/** [{ id, productId, quantity, product }] — product es null si ya no existe. */
-export async function getCart() {
-  const rows = unwrap(
-    await supabase.from('cart_items').select('id, product_id, quantity, products(*)').order('created_at')
-  );
-  return rows.map((r) => ({ id: r.id, productId: r.product_id, quantity: r.quantity, product: toProduct(r.products) || null }));
+// ---------- menús ----------
+const MENU_SELECT = '*, menu_items(product_id, portions, products(*))';
+
+/** Menús con sus productos. Un cliente ve los activos; el admin, todos (lo decide RLS). */
+export async function listMenus() {
+  return unwrap(await supabase.from('menus').select(MENU_SELECT).order('name')).map(toMenu);
 }
 
-export async function getCartCount() {
-  const rows = unwrap(await supabase.from('cart_items').select('quantity'));
-  return rows.reduce((sum, r) => sum + r.quantity, 0);
-}
-
-/** Suma unidades del producto (crea la línea si no existe). */
-export async function addToCart(productId, quantity = 1) {
-  const existing = unwrap(await supabase.from('cart_items').select('id, quantity').eq('product_id', productId).maybeSingle());
-  if (existing) {
-    unwrap(await supabase.from('cart_items').update({ quantity: existing.quantity + quantity }).eq('id', existing.id));
-  } else {
-    unwrap(await supabase.from('cart_items').insert({ product_id: productId, quantity }));
+async function replaceMenuItems(menuId, items) {
+  unwrap(await supabase.from('menu_items').delete().eq('menu_id', menuId));
+  if (items?.length) {
+    unwrap(
+      await supabase
+        .from('menu_items')
+        .insert(items.map((i) => ({ menu_id: menuId, product_id: i.productId, portions: i.portions })))
+    );
   }
 }
 
-export async function setCartQuantity(cartItemId, quantity) {
-  unwrap(await supabase.from('cart_items').update({ quantity }).eq('id', cartItemId));
+/** input: { name, serviceType, description, imageUrl, minPeople, active, items: [{ productId, portions }] } */
+export async function createMenu(input) {
+  const row = unwrap(await supabase.from('menus').insert(fromMenu(input)).select('id').single());
+  await replaceMenuItems(row.id, input.items);
+  return toMenu(unwrap(await supabase.from('menus').select(MENU_SELECT).eq('id', row.id).single()));
 }
 
-export async function removeFromCart(cartItemId) {
-  unwrap(await supabase.from('cart_items').delete().eq('id', cartItemId));
+export async function updateMenu(id, input) {
+  unwrap(await supabase.from('menus').update(fromMenu(input)).eq('id', id).select('id').single());
+  if (input.items) await replaceMenuItems(id, input.items);
+  return toMenu(unwrap(await supabase.from('menus').select(MENU_SELECT).eq('id', id).single()));
+}
+
+export async function deleteMenu(id) {
+  unwrap(await supabase.from('menus').delete().eq('id', id));
 }
 
 // ---------- horarios y pedidos ----------
@@ -132,14 +170,21 @@ export async function getAvailableTimes(date) {
   return unwrap(await supabase.rpc('available_times', { p_date: date })) || [];
 }
 
-/** La base arma el pedido desde el carrito y calcula precios, total, stock y cupo. */
-export async function placeOrder({ eventDate, deliveryTime, address, peopleCount }) {
+/**
+ * Pedido por menú. La base recalcula precios y total, descuenta el stock de los
+ * extras y ocupa el cupo del horario. Devuelve { id, total, dueNow, ... }.
+ *   extras: [{ productId, quantity }]   paymentPlan: 'deposit' | 'full'
+ */
+export async function placeOrder({ menuId, peopleCount, eventDate, deliveryTime, address, extras = [], paymentPlan = 'deposit' }) {
   return unwrap(
-    await supabase.rpc('place_order', {
+    await supabase.rpc('place_menu_order', {
+      p_menu_id: menuId,
+      p_people_count: peopleCount,
       p_event_date: eventDate,
       p_delivery_time: deliveryTime,
       p_address: address,
-      p_people_count: peopleCount,
+      p_extras: extras,
+      p_payment_plan: paymentPlan,
     })
   );
 }
@@ -151,6 +196,11 @@ export async function listOrders() {
 
 export async function updateOrderStatus(id, status) {
   unwrap(await supabase.from('orders').update({ status }).eq('id', id));
+}
+
+/** Admin: registra cuánto lleva pagado el cliente (en pesos, entre 0 y el total). */
+export async function updateOrderPayment(id, amountPaid) {
+  unwrap(await supabase.from('orders').update({ amount_paid: amountPaid }).eq('id', id).select('id').single());
 }
 
 // ---------- imágenes ----------

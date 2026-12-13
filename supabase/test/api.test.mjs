@@ -82,81 +82,100 @@ const futureDate = (days) => new Date(Date.now() + days * 86_400_000).toISOStrin
 test('flujo completo de la app con supabase-js', async (t) => {
   const cliente = await newUser('cliente@test.cl', 'Cliente Demo');
   const jefa = await newUser('jefa@test.cl', 'Jefa', 'admin');
-  let product, orderId;
+  let product, menu, agua, orderId, total;
 
-  await t.test('visitante: catálogo con campos de la app (camelCase)', async () => {
+  await t.test('visitante: catálogo y menús con campos de la app (camelCase)', async () => {
     actAs(null);
     const products = await api.listProducts();
     assert.equal(products.length, 14);
     product = products.find((p) => p.name === 'Ensalada César Clásica');
+    agua = products.find((p) => p.name === 'cocacola');
     assert.equal(product.isVegetarian, true);
     assert.equal(typeof product.price, 'number');
     assert.ok('imageUrl' in product && 'isCombo' in product);
+    const menus = await api.listMenus();
+    assert.equal(menus.length, 5);
+    menu = menus.find((m) => m.name === 'Almuerzo Peruano');
+    assert.equal(menu.serviceType, 'Lunch');
+    assert.equal(menu.minPeople, 10);
+    assert.equal(menu.items.length, 3);
+    assert.equal(typeof menu.items[0].portions, 'number');
+    assert.equal(menu.items.find((i) => i.product.name === 'Arroz con Pollo').product.price, 8000);
   });
 
-  await t.test('visitante: no puede usar el carrito', async () => {
-    await assert.rejects(api.addToCart(product.id), /permiso|sesión/i);
+  await t.test('visitante: no puede pedir', async () => {
+    await assert.rejects(
+      api.placeOrder({ menuId: menu.id, peopleCount: 10, eventDate: futureDate(10), deliveryTime: '12:00', address: 'Calle 123' }),
+      /permiso|sesión/i
+    );
   });
 
-  await t.test('cliente: carrito (sumar, cambiar cantidad, contar, quitar)', async () => {
+  await t.test('cliente: no puede crear ni editar productos o menús (mensajes en español)', async () => {
     actAs(cliente);
-    await api.addToCart(product.id);
-    await api.addToCart(product.id);
-    let cart = await api.getCart();
-    assert.equal(cart.length, 1);
-    assert.equal(cart[0].quantity, 2);
-    assert.equal(cart[0].product.name, 'Ensalada César Clásica');
-    await api.setCartQuantity(cart[0].id, 3);
-    assert.equal(await api.getCartCount(), 3);
-    const other = (await api.listProducts()).find((p) => p.name === 'Chicha Morada');
-    await api.addToCart(other.id);
-    cart = await api.getCart();
-    await api.removeFromCart(cart.find((l) => l.productId === other.id).id);
-    assert.equal(await api.getCartCount(), 3);
-  });
-
-  await t.test('cliente: no puede crear ni editar productos (mensajes en español)', async () => {
     await assert.rejects(api.createProduct({ name: 'x', price: 1, stock: 1, category: 'Lunch' }), /No tienes permiso/);
     await assert.rejects(api.updateProduct(product.id, { price: 1 }), /no tienes permiso/i);
+    await assert.rejects(api.createMenu({ name: 'x', serviceType: 'Lunch', items: [] }), /No tienes permiso/);
   });
 
   await t.test('cliente: horarios y errores del pedido llegan legibles', async () => {
     const times = await api.getAvailableTimes(futureDate(10));
     assert.deepEqual(times, ['10:00', '12:00', '14:00', '16:00', '18:00', '20:00']);
-    await assert.rejects(
-      api.placeOrder({ eventDate: futureDate(10), deliveryTime: '12:00', address: 'abc', peopleCount: 5 }),
-      /Dirección inválida/
-    );
+    const base = { menuId: menu.id, eventDate: futureDate(10), deliveryTime: '12:00', address: 'Av. Siempre Viva 742', peopleCount: 30 };
+    await assert.rejects(api.placeOrder({ ...base, address: 'abc' }), /Dirección inválida/);
+    await assert.rejects(api.placeOrder({ ...base, peopleCount: 3 }), /10 personas o más/);
   });
 
-  await t.test('cliente: crea el pedido y lo ve en "Mis pedidos"', async () => {
-    const r = await api.placeOrder({ eventDate: futureDate(10), deliveryTime: '12:00', address: 'Av. Siempre Viva 742', peopleCount: 30 });
-    assert.equal(r.total, product.price * 3);
+  await t.test('cliente: pide un menú con extras y lo ve en "Mis pedidos"', async () => {
+    const r = await api.placeOrder({
+      menuId: menu.id, peopleCount: 30, eventDate: futureDate(10), deliveryTime: '12:00',
+      address: 'Av. Siempre Viva 742', extras: [{ productId: agua.id, quantity: 4 }], paymentPlan: 'deposit',
+    });
+    total = 14000 * 30 + agua.price * 4;
+    assert.equal(r.total, total);
+    assert.equal(r.dueNow, total / 2);
     orderId = r.id;
     const [order] = await api.listOrders();
     assert.equal(order.id, orderId);
     assert.equal(order.eventDate, futureDate(10));
     assert.equal(order.peopleCount, 30);
     assert.equal(order.userName, 'Cliente Demo');
-    assert.equal(order.items[0].quantity, 3);
+    assert.equal(order.menuName, 'Almuerzo Peruano');
+    assert.equal(order.pricePerPerson, 14000);
+    assert.equal(order.extras[0].quantity, 4);
+    assert.equal(order.paymentPlan, 'deposit');
+    assert.equal(order.amountPaid, 0);
     assert.equal(order.status, 'Pending');
-    assert.equal(await api.getCartCount(), 0);
   });
 
-  await t.test('admin: ve el pedido, lo confirma y administra productos', async () => {
+  await t.test('cliente: no puede marcar su pedido como pagado', async () => {
+    await assert.rejects(api.updateOrderPayment(orderId, total), /no tienes permiso/i);
+  });
+
+  await t.test('admin: confirma, registra el abono y administra productos y menús', async () => {
     actAs(jefa);
     const orders = await api.listOrders();
     assert.ok(orders.some((o) => o.id === orderId));
     await api.updateOrderStatus(orderId, 'Confirmed');
+    await api.updateOrderPayment(orderId, total / 2);
     const p = await api.createProduct({ name: 'Prueba', price: 1000, stock: 5, category: 'Lunch', isVegetarian: true, isCombo: false, imageUrl: null });
     assert.equal(p.isVegetarian, true);
     const edited = await api.updateProduct(p.id, { price: 1500 });
     assert.equal(edited.price, 1500);
+    const m = await api.createMenu({ name: 'Coffee', serviceType: 'CoffeeBreak', description: '', minPeople: 5, active: false,
+      items: [{ productId: p.id, portions: 2 }] });
+    assert.equal(m.items[0].portions, 2);
+    assert.equal(m.active, false);
+    const m2 = await api.updateMenu(m.id, { active: true, items: [{ productId: p.id, portions: 0.5 }] });
+    assert.equal(m2.items[0].portions, 0.5);
+    assert.ok((await api.listMenus()).some((x) => x.id === m.id));
+    await api.deleteMenu(m.id);
     await api.deleteProduct(p.id);
   });
 
-  await t.test('cliente: ve el estado actualizado', async () => {
+  await t.test('cliente: ve el estado y el pago actualizados', async () => {
     actAs(cliente);
-    assert.equal((await api.listOrders())[0].status, 'Confirmed');
+    const [o] = await api.listOrders();
+    assert.equal(o.status, 'Confirmed');
+    assert.equal(o.amountPaid, total / 2);
   });
 });

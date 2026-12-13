@@ -1,5 +1,5 @@
--- CateringApp · catálogo inicial (14 productos migrados desde Firebase, sin fotos).
--- Pegar en SQL Editor → Run, después de schema.sql. Solo carga si la tabla está vacía.
+-- CateringApp · catálogo inicial (14 productos migrados desde Firebase, sin fotos) y menús de ejemplo.
+-- Pegar en SQL Editor → Run, después de schema.sql. Solo carga lo que está vacío.
 insert into public.products (name, description, price, stock, category, is_vegetarian, is_combo)
 select * from (values
   ('Sandwich de Lomo Saltado', 'Un delicioso sándwich elaborado con jugosos trozos de lomo salteados al estilo peruano, mezclados con cebolla morada, pimientos y tomates frescos, salteados al wok con un toque de salsa de soya y especias. Todo esto se sirve caliente dentro de un pan ciabatta crujiente por fuera y suave por dentro, que absorbe los jugos y realza el sabor. Ideal para quienes buscan una fusión entre la intensidad del lomo saltado tradicional y la comodidad de un sándwich gourmet.', 6000, 72, 'Breakfast', false, false),
@@ -21,3 +21,34 @@ Una explosión de sabores que combina la suavidad de la pasta con el carácter �
   ('Pollo Crispy', 'Pollo Crispy', 6000, 98, 'Lunch', false, false)
 ) as v(name, description, price, stock, category, is_vegetarian, is_combo)
 where not exists (select 1 from public.products);
+
+-- Menús de ejemplo (generados desde src/mock/menus.json). Solo si no hay menús.
+with new_menus as (
+  insert into public.menus (name, service_type, description, min_people)
+  select * from (values
+  ('Desayuno Criollo', 'Breakfast', 'Sándwich de lomo saltado en pan ciabatta, acompañado de chicha morada.', 10),
+  ('Desayuno Chileno', 'Breakfast', 'Sándwich chacarero recién hecho, acompañado de chicha morada.', 10),
+  ('Almuerzo Peruano', 'Lunch', 'Papa a la huancaína de entrada, arroz con pollo de fondo y chicha morada.', 10),
+  ('Almuerzo Fusión', 'Lunch', 'Ensalada César de entrada y arroz chaufa de fondo.', 10),
+  ('Cena Tradicional', 'Dinner', 'Caldo de gallina de entrada y fetuccini a la huancaína con lomo saltado.', 10)
+  ) as v(name, service_type, description, min_people)
+  where not exists (select 1 from public.menus)
+  returning id, name
+)
+insert into public.menu_items (menu_id, product_id, portions)
+select nm.id, (select p.id from public.products p where p.name = v.product order by p.price, p.id limit 1), v.portions
+from (values
+  ('Desayuno Criollo', 'Sandwich de Lomo Saltado', 1),
+  ('Desayuno Criollo', 'Chicha Morada', 1),
+  ('Desayuno Chileno', 'Sándwich Chacarero', 1),
+  ('Desayuno Chileno', 'Chicha Morada', 1),
+  ('Almuerzo Peruano', 'Papa a la Huancaína', 1),
+  ('Almuerzo Peruano', 'Arroz con Pollo', 1),
+  ('Almuerzo Peruano', 'Chicha Morada', 1),
+  ('Almuerzo Fusión', 'Ensalada César Clásica', 1),
+  ('Almuerzo Fusión', 'Arroz Chaufa', 1),
+  ('Cena Tradicional', 'Caldo de Gallina', 1),
+  ('Cena Tradicional', 'Fetuccini a la Huancaína con Lomo Saltado', 1)
+) as v(menu, product, portions)
+join new_menus nm on nm.name = v.menu
+where exists (select 1 from public.products p where p.name = v.product);
