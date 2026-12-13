@@ -1,7 +1,8 @@
 /**
  * Prueba de la interfaz completa en modo demo (sin Supabase), contra `npm run dev:mock`.
  * Recorre: visitante → login → elegir menú → personas, extras y pago → pedido
- * → pago (Mercado Pago simulado y transferencia) → admin (estado, pagos y menús).
+ * → pago (Mercado Pago simulado y transferencia) → admin (estado, pagos, menús,
+ * hoja del día, recetas y garzones).
  *
  *   npm run dev:mock            (terminal 1)
  *   npm run test:ui:mock        (terminal 2)
@@ -173,6 +174,34 @@ await run('Escritorio', { viewport: { width: 1366, height: 850 } }, [
     await form.getByRole('button', { name: 'Crear menú' }).click();
     await p.getByText('Menú creado').first().waitFor();
     await p.locator('[aria-label="Menú Coffee de prueba"]').waitFor();
+  }],
+  ['el admin ve la hoja del día con el pedido, los platos y las personas', async (p) => {
+    await p.getByRole('button', { name: 'Ver hoja del día' }).click();
+    await p.getByLabel('Día del evento').fill(eventDate);
+    await p.locator('[aria-label="Resumen del día"]').getByText('de 300').first().waitFor();
+    await p.getByRole('heading', { name: 'Platos a preparar' }).waitFor();
+    await p.getByText(/Almuerzo Peruano · 25 personas/).first().waitFor();
+    await p.getByText('Arroz con Pollo').first().waitFor();
+  }],
+  ['el admin guarda una receta y la hoja del día arma la lista de compras', async (p) => {
+    await p.getByRole('button', { name: 'Ver productos' }).click();
+    await p.getByRole('button', { name: 'Editar Arroz con Pollo' }).click();
+    const recipe = p.locator('[aria-label="Receta de Arroz con Pollo"]');
+    await recipe.getByLabel('Ingrediente 1').fill('Arroz');
+    await recipe.getByLabel('Cantidad 1').fill('120');
+    await recipe.getByRole('button', { name: 'Guardar receta' }).click();
+    await p.getByText('Receta guardada').first().waitFor();
+    await p.getByRole('button', { name: 'Ver hoja del día' }).click();
+    await p.getByLabel('Día del evento').fill(eventDate);
+    await p.getByRole('heading', { name: 'Lista de compras' }).waitFor();
+    await p.getByText(/kg$/).first().waitFor();
+  }],
+  ['el admin cambia el precio de los garzones', async (p) => {
+    await p.getByRole('button', { name: 'Ver cupos y garzones' }).click();
+    const form = p.locator('form[aria-label="Cupos y garzones"]');
+    await form.getByLabel('Precio por garzón (CLP)').fill('45000');
+    await form.getByRole('button', { name: 'Guardar valores' }).click();
+    await p.getByText('Valores guardados').first().waitFor();
   }],
   ['el cliente ve su pedido confirmado y pagado, y el menú nuevo', async (p) => {
     await p.getByRole('button', { name: 'Cerrar sesión' }).first().click();

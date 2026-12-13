@@ -106,6 +106,8 @@ const toOrder = (r) => ({
   pricePerPerson: r.price_per_person,
   extras: r.extras || [],
   paymentPlan: r.payment_plan,
+  waiters: r.waiters || 0,
+  waiterPrice: r.waiter_price || 0,
   amountPaid: r.amount_paid || 0,
   transferReportedAt: r.transfer_reported_at || null,
   status: r.status,
@@ -167,16 +169,22 @@ export async function deleteMenu(id) {
 }
 
 // ---------- horarios y pedidos ----------
-export async function getAvailableTimes(date) {
-  return unwrap(await supabase.rpc('available_times', { p_date: date })) || [];
+/** Horarios con lugar para `people` personas en esa fecha (cupos por personas y por pedidos). */
+export async function getAvailableTimes(date, people = 1) {
+  return unwrap(await supabase.rpc('available_times', { p_date: date, p_people: Math.max(1, people || 1) })) || [];
+}
+
+/** Garzones que quedan libres en una fecha. */
+export async function getWaitersLeft(date) {
+  return unwrap(await supabase.rpc('waiters_left', { p_date: date })) ?? 0;
 }
 
 /**
  * Pedido por menú. La base recalcula precios y total, descuenta el stock de los
- * extras y ocupa el cupo del horario. Devuelve { id, total, dueNow, ... }.
- *   extras: [{ productId, quantity }]   paymentPlan: 'deposit' | 'full'
+ * extras, ocupa el cupo del horario y reserva los garzones. Devuelve { id, total, dueNow, ... }.
+ *   extras: [{ productId, quantity }]   paymentPlan: 'deposit' | 'full'   waiters: número (0 = sin garzones)
  */
-export async function placeOrder({ menuId, peopleCount, eventDate, deliveryTime, address, extras = [], paymentPlan = 'deposit' }) {
+export async function placeOrder({ menuId, peopleCount, eventDate, deliveryTime, address, extras = [], paymentPlan = 'deposit', waiters = 0 }) {
   return unwrap(
     await supabase.rpc('place_menu_order', {
       p_menu_id: menuId,
@@ -186,6 +194,7 @@ export async function placeOrder({ menuId, peopleCount, eventDate, deliveryTime,
       p_address: address,
       p_extras: extras,
       p_payment_plan: paymentPlan,
+      p_waiters: waiters,
     })
   );
 }
@@ -272,6 +281,68 @@ export async function confirmMercadoPago(paymentId) {
 /** El cliente avisa que hizo la transferencia (le llega un correo al admin). */
 export async function reportTransfer(orderId) {
   return unwrap(await supabase.rpc('report_transfer', { p_order_id: orderId }));
+}
+
+// ---------- operación: cupos, garzones, hoja del día y recetas ----------
+const toOpsSettings = (r) => ({
+  maxOrdersPerSlot: r?.max_orders_per_slot ?? 2,
+  maxPeoplePerSlot: r?.max_people_per_slot ?? 120,
+  maxPeoplePerDay: r?.max_people_per_day ?? 300,
+  waitersAvailable: r?.waiters_available ?? 4,
+  peoplePerWaiter: r?.people_per_waiter ?? 20,
+  waiterPrice: r?.waiter_price ?? 40000,
+});
+
+/** Precio de los garzones y cupos. Requiere sesión. */
+export async function getOpsSettings() {
+  return toOpsSettings(unwrap(await supabase.from('ops_settings').select('*').maybeSingle()));
+}
+
+/** Admin: guarda cupos y valores de los garzones. */
+export async function saveOpsSettings(s) {
+  const row = unwrap(
+    await supabase
+      .from('ops_settings')
+      .update({
+        max_orders_per_slot: s.maxOrdersPerSlot,
+        max_people_per_slot: s.maxPeoplePerSlot,
+        max_people_per_day: s.maxPeoplePerDay,
+        waiters_available: s.waitersAvailable,
+        people_per_waiter: s.peoplePerWaiter,
+        waiter_price: s.waiterPrice,
+      })
+      .eq('id', true)
+      .select('*')
+      .single()
+  );
+  return toOpsSettings(row);
+}
+
+/** Admin: hoja del día (pedidos, personas, platos a preparar, faltantes y compras). */
+export async function getDaySheet(date) {
+  return unwrap(await supabase.rpc('day_sheet', { p_date: date }));
+}
+
+/** Admin: ingredientes por porción de un producto. */
+export async function getRecipe(productId) {
+  return unwrap(await supabase.from('recipe_items').select('*').eq('product_id', productId).order('ingredient')).map((r) => ({
+    ingredient: r.ingredient,
+    unit: r.unit,
+    quantity: Number(r.quantity),
+  }));
+}
+
+/** Admin: reemplaza la receta de un producto. items: [{ ingredient, unit, quantity }] */
+export async function saveRecipe(productId, items) {
+  unwrap(await supabase.from('recipe_items').delete().eq('product_id', productId));
+  if (items?.length) {
+    unwrap(
+      await supabase
+        .from('recipe_items')
+        .insert(items.map((i) => ({ product_id: productId, ingredient: i.ingredient.trim(), unit: i.unit, quantity: i.quantity })))
+    );
+  }
+  return getRecipe(productId);
 }
 
 // ---------- imágenes ----------

@@ -84,12 +84,12 @@ async function menu(name) {
   return (await admin.query('select * from menus where name = $1', [name])).rows[0];
 }
 /** Pedido por menú. extras: [[nombreProducto, cantidad], ...] */
-async function placeOrder(uid, { menuName = 'Almuerzo Peruano', people = 10, date, slot = '12:00', address = 'Calle Demo 123', extras = [], plan = 'deposit' } = {}) {
+async function placeOrder(uid, { menuName = 'Almuerzo Peruano', people = 10, date, slot = '12:00', address = 'Calle Demo 123', extras = [], plan = 'deposit', waiters = 0 } = {}) {
   const m = await menu(menuName);
   const ex = [];
   for (const [n, q] of extras) ex.push({ productId: (await product(n)).id, quantity: q });
-  const r = await rows(uid, 'select place_menu_order($1, $2, $3, $4, $5, $6, $7) as r',
-    [m.id, people, date, slot, address, JSON.stringify(ex), plan]);
+  const r = await rows(uid, 'select place_menu_order($1, $2, $3, $4, $5, $6, $7, $8) as r',
+    [m.id, people, date, slot, address, JSON.stringify(ex), plan, waiters]);
   return r[0].r;
 }
 const stocks = async () => Object.fromEntries((await admin.query('select id, stock from products')).rows.map((r) => [r.id, r.stock]));
@@ -357,4 +357,133 @@ test('pagos: datos bancarios, Mercado Pago (monto, una vez por pago, tope) y avi
   assert.deepEqual(o2, { amount_paid: r.total, transfer_reported_at: null });
   await assert.rejects(prep(ana), /ya está pagado/);
   await assert.rejects(rows(ana, 'select report_transfer($1)', [r.id]), /ya está pagado/);
+});
+
+// ---------- operación: cupos por personas, garzones, cancelaciones y hoja del día ----------
+const OPS_DEFAULTS = { max_orders_per_slot: 2, max_people_per_slot: 120, max_people_per_day: 300, waiters_available: 4, people_per_waiter: 20, waiter_price: 40000 };
+const opsSet = (patch) => {
+  const keys = Object.keys(patch);
+  return admin.query(`update ops_settings set ${keys.map((k, i) => `${k} = $${i + 1}`).join(', ')}`, Object.values(patch));
+};
+const times = async (uid, date, people) => (await rows(uid, 'select available_times($1, $2) as t', [date, people]))[0].t;
+
+test('valores de partida de la operación; el cliente los lee pero no los cambia', async () => {
+  const [cfg] = await rows(ana, 'select * from ops_settings');
+  for (const [k, v] of Object.entries(OPS_DEFAULTS)) assert.equal(cfg[k], v, k);
+  assert.equal((await rows(ana, 'update ops_settings set waiter_price = 1 returning id')).length, 0);
+  await denied(rows(null, 'select * from ops_settings'));
+  await rows(jefa, 'update ops_settings set waiter_price = 45000');
+  assert.equal((await rows(ana, 'select waiter_price from ops_settings'))[0].waiter_price, 45000);
+  await opsSet(OPS_DEFAULTS);
+});
+
+test('cupo por personas: por horario y por día, no solo por cantidad de pedidos', async () => {
+  await opsSet({ max_people_per_slot: 50, max_people_per_day: 80 });
+  try {
+    const date = futureDate(40);
+    await placeOrder(ana, { date, slot: '12:00', people: 40 });
+    const t = await times(beto, date, 20);
+    assert.ok(!t.includes('12:00') && t.includes('14:00'), 'el 12:00 no tiene lugar para 20 más');
+    assert.ok((await times(beto, date, 10)).includes('12:00'), 'sí para 10 más');
+    await assert.rejects(placeOrder(beto, { date, slot: '12:00', people: 20 }), /ya no está disponible/);
+    await placeOrder(beto, { date, slot: '14:00', people: 30 });
+    // quedan 10 personas para todo el día
+    assert.deepEqual(await times(beto, date, 11), []);
+    await assert.rejects(placeOrder(beto, { date, slot: '16:00', people: 11 }), /ya no está disponible/);
+    await assert.rejects(placeOrder(beto, { date: futureDate(41), people: 60 }), /Para más de 50 personas escríbenos/);
+    const [b] = (await admin.query("select count, people from slot_bookings where event_date = $1 and delivery_time = '12:00'", [date])).rows;
+    assert.deepEqual(b, { count: 1, people: 40 });
+  } finally {
+    await opsSet(OPS_DEFAULTS);
+  }
+});
+
+test('concurrencia: dos pedidos por el último lugar de personas del horario, solo uno gana', async () => {
+  await opsSet({ max_people_per_slot: 30 });
+  try {
+    const date = futureDate(42);
+    const results = await Promise.allSettled([
+      placeOrder(ana, { date, slot: '18:00', people: 20 }),
+      placeOrder(beto, { date, slot: '18:00', people: 20 }),
+    ]);
+    assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1);
+    assert.equal((await admin.query("select people from slot_bookings where event_date = $1 and delivery_time = '18:00'", [date])).rows[0].people, 20);
+  } finally {
+    await opsSet(OPS_DEFAULTS);
+  }
+});
+
+test('garzones: se suman al total y no se piden más de los que quedan ese día', async () => {
+  const date = futureDate(43);
+  const m = await menu('Almuerzo Peruano');
+  const perPerson = (await rows(null, 'select menu_price_per_person($1) as v', [m.id]))[0].v;
+  const r = await placeOrder(ana, { date, people: 30, waiters: 3 });
+  assert.equal(r.total, perPerson * 30 + 3 * 40000);
+  assert.equal(r.waiters, 3);
+  const [o] = await rows(ana, 'select waiters, waiter_price from orders where id = $1', [r.id]);
+  assert.deepEqual(o, { waiters: 3, waiter_price: 40000 });
+  assert.equal((await rows(beto, 'select waiters_left($1) as n', [date]))[0].n, 1);
+  await assert.rejects(placeOrder(beto, { date, slot: '14:00', waiters: 2 }), /queda 1 garzón disponible/);
+  await placeOrder(beto, { date, slot: '14:00', waiters: 1 });
+  await assert.rejects(placeOrder(beto, { date, slot: '16:00', waiters: 1 }), /no quedan garzones/);
+  await assert.rejects(placeOrder(beto, { date: futureDate(44), waiters: -1 }), /garzones inválida/);
+  const sin = await placeOrder(beto, { date: futureDate(44) });
+  assert.equal(sin.total, perPerson * 10, 'sin garzones no cambia el precio');
+});
+
+test('cancelar libera el horario, las personas, los garzones y el stock de los extras; no se reabre', async () => {
+  const date = futureDate(45);
+  const stockBefore = (await product('Chicha Morada')).stock;
+  const r = await placeOrder(ana, { date, slot: '10:00', people: 25, waiters: 2, extras: [['Chicha Morada', 4]] });
+  await placeOrder(beto, { date, slot: '10:00' });
+  assert.ok(!(await times(ana, date, 1)).includes('10:00'), 'horario lleno con 2 pedidos');
+  assert.equal((await product('Chicha Morada')).stock, stockBefore - 4);
+  await rows(jefa, "update orders set status = 'Cancelled' where id = $1", [r.id]);
+  assert.ok((await times(ana, date, 1)).includes('10:00'), 'el horario vuelve a estar disponible');
+  const [b] = (await admin.query("select count, people from slot_bookings where event_date = $1 and delivery_time = '10:00'", [date])).rows;
+  assert.deepEqual(b, { count: 1, people: 10 });
+  assert.equal((await product('Chicha Morada')).stock, stockBefore);
+  assert.equal((await rows(ana, 'select waiters_left($1) as n', [date]))[0].n, 4);
+  await assert.rejects(rows(jefa, "update orders set status = 'Pending' where id = $1", [r.id]), /no se puede reabrir/);
+  // otros cambios de estado no tocan el cupo
+  const o2 = await placeOrder(ana, { date, slot: '12:00', people: 12 });
+  await rows(jefa, "update orders set status = 'Confirmed' where id = $1", [o2.id]);
+  await rows(jefa, "update orders set status = 'InProgress' where id = $1", [o2.id]);
+  assert.equal((await admin.query("select people from slot_bookings where event_date = $1 and delivery_time = '12:00'", [date])).rows[0].people, 12);
+});
+
+test('hoja del día: platos a preparar, lo que falta, garzones y compras desde las recetas', async () => {
+  const date = futureDate(46);
+  const arroz = await product('Arroz con Pollo');
+  const chicha = await product('Chicha Morada');
+  await admin.query('update products set stock = 20 where id = $1', [arroz.id]);
+  await placeOrder(ana, { date, slot: '12:00', people: 15, waiters: 1 });
+  await placeOrder(beto, { date, slot: '14:00', people: 10, extras: [['Chicha Morada', 3]] });
+  const cancelada = await placeOrder(beto, { date, slot: '16:00', people: 50 });
+  await rows(jefa, "update orders set status = 'Cancelled' where id = $1", [cancelada.id]);
+  // recetas: el admin las carga; el cliente no las ve
+  await rows(jefa, "insert into recipe_items (product_id, ingredient, unit, quantity) values ($1, 'Arroz', 'g', 120), ($1, 'Pollo', 'kg', 0.25)", [arroz.id]);
+  await rows(jefa, "insert into recipe_items (product_id, ingredient, unit, quantity) values ($1, 'Maíz morado', 'g', 50)", [chicha.id]);
+  await denied(rows(ana, "insert into recipe_items (product_id, ingredient, unit, quantity) values ($1, 'x', 'g', 1)", [arroz.id]));
+  assert.equal((await rows(ana, 'select * from recipe_items')).length, 0);
+  await assert.rejects(rows(ana, 'select day_sheet($1)', [date]), /permiso/);
+
+  const sheet = (await rows(jefa, 'select day_sheet($1) as s', [date]))[0].s;
+  assert.deepEqual(sheet.totals, { orders: 2, people: 25, waiters: 1 });
+  assert.equal(sheet.orders.length, 2);
+  assert.deepEqual(sheet.slots.find((s) => s.deliveryTime === '12:00'), { deliveryTime: '12:00', orders: 1, people: 15, waiters: 1 });
+  assert.equal(sheet.slots.find((s) => s.deliveryTime === '16:00').people, 0, 'el cancelado no cuenta');
+  const dish = (name) => sheet.dishes.find((d) => d.name === name);
+  assert.deepEqual(dish('Arroz con Pollo'), {
+    productId: arroz.id, name: 'Arroz con Pollo', menuPortions: 25, extraUnits: 0, total: 25, stock: 20, missing: 5, hasRecipe: true,
+  });
+  assert.equal(dish('Chicha Morada').menuPortions, 25);
+  assert.equal(dish('Chicha Morada').extraUnits, 3);
+  assert.equal(dish('Papa a la Huancaína').hasRecipe, false);
+  const ing = Object.fromEntries(sheet.ingredients.map((i) => [i.ingredient, [Number(i.quantity), i.unit]]));
+  assert.deepEqual(ing, { Arroz: [3, 'kg'], Pollo: [6.25, 'kg'], 'Maíz morado': [1.4, 'kg'] });
+  // un día sin pedidos
+  const empty = (await rows(jefa, 'select day_sheet($1) as s', [futureDate(90)]))[0].s;
+  assert.deepEqual(empty.totals, { orders: 0, people: 0, waiters: 0 });
+  assert.deepEqual(empty.dishes, []);
 });

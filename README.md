@@ -42,7 +42,7 @@ GitHub Actions (`.github/workflows/ci.yml`) corre las tres en cada push.
 
 ```
 supabase/
-  schema.sql             tablas (productos, menús, pedidos), reglas RLS, place_menu_order y available_times
+  schema.sql             tablas (productos, menús, pedidos), reglas RLS, place_menu_order, available_times, day_sheet y cupos
   storage.sql            bucket de imágenes y sus permisos
   seed.sql               catálogo inicial (14 productos)
   notifications.sql      avisos por correo (bienvenida, pedidos, cambios de estado)
@@ -61,16 +61,20 @@ docs/SUPABASE.md         guía de puesta en marcha
 
 **Cómo se pide:**
 1. El cliente elige un **menú** (desayuno, almuerzo, cena, coffee break o cóctel). Cada menú trae productos con sus porciones por persona, y el precio por persona es la suma de precio × porciones.
-2. En su pedido indica las **personas** (con el mínimo del menú), la fecha, la hora y la dirección, y puede sumar **extras** (bebidas, jugos, agua o cualquier producto que el menú no trae).
+2. En su pedido indica las **personas** (con el mínimo del menú), la fecha, la hora y la dirección, y puede sumar **extras** (bebidas, jugos, agua o cualquier producto que el menú no trae) y **garzones** (se sugiere 1 cada 20 personas, con precio por garzón por evento).
 3. **Pago:** abono del 50% al reservar y el saldo el día de la entrega, o el total por adelantado. Por ahora el admin registra los pagos en el panel.
 4. El total lo recalcula la base (`place_menu_order`). El stock se descuenta solo de los extras: los platos del menú se cocinan por pedido.
 
 **Reglas del negocio:**
 - Horarios de entrega de 10:00 a 20:00, cada 2 horas.
-- Máximo 2 pedidos por horario.
+- Cupos por **personas**: 120 por horario y 300 por día, además de un máximo de 2 pedidos por horario. Un horario solo se ofrece si el pedido completo cabe.
+- Garzones: 4 disponibles por día, a $40.000 cada uno por evento.
+- Cancelar un pedido libera su cupo, sus garzones y el stock de sus extras. Un pedido cancelado no se reabre: el cliente hace uno nuevo.
 - Para el mismo día, 2 horas de anticipación.
 
-Se cambian en `supabase/schema.sql` (`delivery_slots`, `available_times`) y en `src/shared/rules.js`.
+Los cupos y los garzones se cambian en el panel → **Operación** (tabla `ops_settings`). Los horarios, en `supabase/schema.sql` (`delivery_slots`) y en `src/shared/rules.js`.
+
+**Hoja del día (panel → Hoja del día):** para una fecha muestra los pedidos por horario, las personas y garzones contra el cupo, los platos a preparar con el stock de hoy y lo que falta, y la lista de compras. La lista de compras sale de las **recetas**: en Productos → Editar se anotan los ingredientes de una porción (g, kg, ml, l o unidades).
 
 **Fechas:** `eventDate` es `"YYYY-MM-DD"`. Nunca uses `new Date("YYYY-MM-DD")`, porque lo interpreta en UTC y en Chile muestra el día anterior. Usa `parseLocalDate`, `formatDate` o `isSameDay` de `src/utils/format.js`.
 

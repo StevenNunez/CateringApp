@@ -21,6 +21,9 @@ export const menuPricePerPerson = (menu) =>
 
 export const extrasTotal = (extras) => (extras || []).reduce((sum, e) => sum + e.price * e.quantity, 0);
 
+/** Servicio de garzones: cantidad × precio por garzón por evento. */
+export const waitersTotal = (waiters, waiterPrice) => (waiters || 0) * (waiterPrice || 0);
+
 export const depositAmount = (total) => Math.ceil((total * DEPOSIT_PERCENT) / 100);
 
 /** Lo que se paga al confirmar: el abono o el total. */

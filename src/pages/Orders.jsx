@@ -3,7 +3,7 @@ import { useState, useEffect, useContext, useCallback } from 'react';
 import { AuthContext } from '../contexts/AuthContext';
 import { toast } from 'react-toastify';
 import { useNavigate, Link, useSearchParams } from 'react-router-dom';
-import { ShoppingBag, Calendar, Clock, MapPin, Users, Wallet } from 'lucide-react';
+import { ShoppingBag, Calendar, Clock, MapPin, Users, Wallet, UserCheck } from 'lucide-react';
 import { listOrders, isAuthError, getPaymentSettings, confirmMercadoPago } from '../api/backend';
 import PayOptions from '../components/PayOptions';
 import ProductImage from '../components/ProductImage';
@@ -219,6 +219,12 @@ function Orders() {
                   <Users className="w-5 h-5" />
                   {order.peopleCount ? `${order.peopleCount} personas` : '—'}
                 </p>
+                {order.waiters > 0 && (
+                  <p className="flex items-center gap-2 text-muted dark:text-dark-muted">
+                    <UserCheck className="w-5 h-5" />
+                    {order.waiters} {order.waiters === 1 ? 'garzón' : 'garzones'} · {formatPrice(order.waiters * order.waiterPrice)}
+                  </p>
+                )}
               </div>
               {order.menuName ? (
                 <div className="mb-4">

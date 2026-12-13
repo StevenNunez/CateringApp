@@ -3,9 +3,10 @@
  * negocio que place_menu_order en supabase/schema.sql), para el modo demo.
  */
 import { db, save, delay, currentUser } from './store';
-import { DELIVERY_SLOTS, MAX_ORDERS_PER_SLOT, MIN_LEAD_MINUTES } from '../shared/rules';
+import { DELIVERY_SLOTS, MIN_LEAD_MINUTES, OPS_DEFAULTS } from '../shared/rules';
 import { nowInBusinessTz, slotToMinutes, isValidDateString } from '../shared/rules';
 import { menuPricePerPerson, dueNow, amountDue } from '../shared/pricing';
+import { buildDaySheet } from '../shared/daySheet';
 
 export class ApiError extends Error {
   constructor(message, code) {
@@ -108,20 +109,40 @@ export async function deleteMenu(id) {
 }
 
 // ---------- horarios y pedidos ----------
-export async function getAvailableTimes(date) {
-  await delay();
-  requireUser();
-  if (!isValidDateString(date)) throw new ApiError('Fecha inválida (YYYY-MM-DD)');
+const ops = () => (db().ops ||= { ...OPS_DEFAULTS });
+const activeOrders = (date) => db().orders.filter((o) => o.eventDate === date && o.status !== 'Cancelled');
+
+function freeSlots(date, people) {
+  const cfg = ops();
+  const need = Math.max(1, people || 1);
   const today = nowInBusinessTz();
   if (date < today.date) return [];
+  const day = activeOrders(date);
+  if (day.reduce((s, o) => s + o.peopleCount, 0) + need > cfg.maxPeoplePerDay) return [];
   return DELIVERY_SLOTS.filter((slot) => {
-    if ((db().slots[`${date}#${slot}`] || 0) >= MAX_ORDERS_PER_SLOT) return false;
+    const inSlot = day.filter((o) => o.deliveryTime === slot);
+    if (inSlot.length >= cfg.maxOrdersPerSlot) return false;
+    if (inSlot.reduce((s, o) => s + o.peopleCount, 0) + need > cfg.maxPeoplePerSlot) return false;
     if (date === today.date && slotToMinutes(slot) < today.minutes + MIN_LEAD_MINUTES) return false;
     return true;
   });
 }
+const waitersLeft = (date) => Math.max(0, ops().waitersAvailable - activeOrders(date).reduce((s, o) => s + (o.waiters || 0), 0));
 
-export async function placeOrder({ menuId, peopleCount, eventDate, deliveryTime, address, extras = [], paymentPlan = 'deposit' }) {
+export async function getAvailableTimes(date, people = 1) {
+  await delay();
+  requireUser();
+  if (!isValidDateString(date)) throw new ApiError('Fecha inválida (YYYY-MM-DD)');
+  return freeSlots(date, people);
+}
+
+export async function getWaitersLeft(date) {
+  await delay();
+  requireUser();
+  return waitersLeft(date);
+}
+
+export async function placeOrder({ menuId, peopleCount, eventDate, deliveryTime, address, extras = [], paymentPlan = 'deposit', waiters = 0 }) {
   await delay(700);
   const u = requireUser();
   const stored = db().menus.find((m) => m.id === menuId && m.active);
@@ -135,7 +156,19 @@ export async function placeOrder({ menuId, peopleCount, eventDate, deliveryTime,
   if (addr.length < 5 || addr.length > 300) throw new ApiError('Dirección inválida');
   if (!['deposit', 'full'].includes(paymentPlan)) throw new ApiError('Forma de pago inválida');
   if (!Array.isArray(extras) || extras.length > 30) throw new ApiError('Extras inválidos');
-  if (!(await getAvailableTimes(eventDate)).includes(deliveryTime)) throw new ApiError('Ese horario ya no está disponible, elige otro');
+  if (!Number.isInteger(waiters) || waiters < 0 || waiters > 1000) throw new ApiError('Cantidad de garzones inválida');
+  const cfg = ops();
+  if (!freeSlots(eventDate, peopleCount).includes(deliveryTime)) {
+    if (peopleCount > cfg.maxPeoplePerSlot) throw new ApiError(`Para más de ${cfg.maxPeoplePerSlot} personas escríbenos y lo coordinamos`);
+    throw new ApiError('Ese horario ya no está disponible, elige otro');
+  }
+  if (waiters > 0) {
+    const free = waitersLeft(eventDate);
+    if (waiters > free) {
+      if (free === 0) throw new ApiError('Ya no quedan garzones disponibles para esa fecha');
+      throw new ApiError(free === 1 ? 'Para esa fecha queda 1 garzón disponible' : `Para esa fecha quedan ${free} garzones disponibles`);
+    }
+  }
   if (!menu.items.length) throw new ApiError('Ese menú no tiene productos');
 
   const qty = new Map();
@@ -148,11 +181,10 @@ export async function placeOrder({ menuId, peopleCount, eventDate, deliveryTime,
     return { productId: p.id, name: p.name, price: p.price, quantity, imageUrl: p.imageUrl };
   });
   extraLines.forEach((l) => (db().products.find((x) => x.id === l.productId).stock -= l.quantity));
-  const key = `${eventDate}#${deliveryTime}`;
-  db().slots[key] = (db().slots[key] || 0) + 1;
 
   const pricePerPerson = menuPricePerPerson(menu);
-  const total = pricePerPerson * peopleCount + extraLines.reduce((s, l) => s + l.price * l.quantity, 0);
+  const waiterPrice = waiters > 0 ? cfg.waiterPrice : 0;
+  const total = pricePerPerson * peopleCount + extraLines.reduce((s, l) => s + l.price * l.quantity, 0) + waiters * waiterPrice;
   const now = new Date().toISOString();
   const order = {
     id: crypto.randomUUID(),
@@ -171,6 +203,8 @@ export async function placeOrder({ menuId, peopleCount, eventDate, deliveryTime,
     pricePerPerson,
     extras: extraLines,
     paymentPlan,
+    waiters,
+    waiterPrice,
     amountPaid: 0,
     transferReportedAt: null,
     status: 'Pending',
@@ -179,7 +213,7 @@ export async function placeOrder({ menuId, peopleCount, eventDate, deliveryTime,
   };
   db().orders.push(order);
   save();
-  return { id: order.id, total, status: order.status, eventDate, deliveryTime, paymentPlan, dueNow: dueNow(total, paymentPlan) };
+  return { id: order.id, total, status: order.status, eventDate, deliveryTime, paymentPlan, waiters, dueNow: dueNow(total, paymentPlan) };
 }
 
 export async function listOrders() {
@@ -193,6 +227,15 @@ export async function updateOrderStatus(id, status) {
   requireAdmin();
   const o = db().orders.find((x) => x.id === id);
   if (!o) throw new ApiError('Pedido no encontrado');
+  if (status === o.status) return clone(o);
+  if (o.status === 'Cancelled') throw new ApiError('Un pedido cancelado no se puede reabrir: el cliente debe hacer uno nuevo');
+  // Al cancelar vuelve el stock de los extras; el horario y los garzones se liberan solos (se cuentan los vigentes).
+  if (status === 'Cancelled') {
+    (o.extras || []).forEach((e) => {
+      const p = db().products.find((x) => x.id === e.productId);
+      if (p) p.stock += e.quantity;
+    });
+  }
   Object.assign(o, touch({ status }));
   save();
   return clone(o);
@@ -271,6 +314,62 @@ export async function reportTransfer(orderId) {
   Object.assign(o, touch({ transferReportedAt: now }));
   save();
   return now;
+}
+
+// ---------- operación: cupos, garzones, hoja del día y recetas ----------
+export async function getOpsSettings() {
+  await delay();
+  requireUser();
+  return clone(ops());
+}
+export async function saveOpsSettings(s) {
+  await delay();
+  requireAdmin();
+  const int = (v, min, max, label) => {
+    const n = Number(v);
+    if (!Number.isInteger(n) || n < min || n > max) throw new ApiError(`Valor inválido: ${label}`);
+    return n;
+  };
+  db().ops = {
+    maxOrdersPerSlot: int(s.maxOrdersPerSlot, 1, 100, 'pedidos por horario'),
+    maxPeoplePerSlot: int(s.maxPeoplePerSlot, 1, 100000, 'personas por horario'),
+    maxPeoplePerDay: int(s.maxPeoplePerDay, 1, 100000, 'personas por día'),
+    waitersAvailable: int(s.waitersAvailable, 0, 1000, 'garzones'),
+    peoplePerWaiter: int(s.peoplePerWaiter, 1, 1000, 'personas por garzón'),
+    waiterPrice: int(s.waiterPrice, 0, 100000000, 'precio por garzón'),
+  };
+  save();
+  return clone(db().ops);
+}
+const recipes = () => (db().recipes ||= {});
+export async function getDaySheet(date) {
+  await delay();
+  requireAdmin();
+  if (!isValidDateString(date)) throw new ApiError('Fecha inválida');
+  return clone(buildDaySheet({ date, orders: db().orders, products: db().products, recipes: recipes(), settings: ops() }));
+}
+export async function getRecipe(productId) {
+  await delay();
+  requireAdmin();
+  return clone(recipes()[productId] || []);
+}
+export async function saveRecipe(productId, items) {
+  await delay();
+  requireAdmin();
+  const seen = new Set();
+  const clean = (items || []).map((i) => {
+    const ingredient = (i.ingredient || '').trim();
+    if (!ingredient || ingredient.length > 80) throw new ApiError('Cada ingrediente necesita un nombre');
+    if (seen.has(ingredient)) throw new ApiError(`"${ingredient}" está repetido`);
+    seen.add(ingredient);
+    if (!['g', 'kg', 'ml', 'l', 'un'].includes(i.unit)) throw new ApiError('Unidad inválida');
+    const quantity = Number(i.quantity);
+    if (!(quantity > 0 && quantity <= 100000)) throw new ApiError(`Cantidad inválida para "${ingredient}"`);
+    return { ingredient, unit: i.unit, quantity };
+  });
+  recipes()[productId] = clean.sort((a, b) => a.ingredient.localeCompare(b.ingredient, 'es'));
+  save();
+  return clone(recipes()[productId]);
 }
 
 // ---------- imágenes ----------

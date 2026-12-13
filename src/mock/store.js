@@ -41,7 +41,7 @@ function seed() {
     createdAt: now,
     updatedAt: now,
   }));
-  return { users: SEED_USERS, session: null, products, menus, orders: [], slots: {} };
+  return { users: SEED_USERS, session: null, products, menus, orders: [] };
 }
 
 let state;

@@ -2,11 +2,12 @@ import { useState, useEffect, useContext, useRef, useMemo } from 'react';
 import { AuthContext } from '../contexts/AuthContext';
 import { Link, useNavigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
-import { ShoppingCart, Minus, Plus, X, Calendar, Clock, MapPin, Users, ChevronDown, Trash2 } from 'lucide-react';
-import { listMenus, listProducts, getAvailableTimes, placeOrder, isAuthError } from '../api/backend';
+import { ShoppingCart, Minus, Plus, X, Calendar, Clock, MapPin, Users, ChevronDown, Trash2, UserCheck } from 'lucide-react';
+import { listMenus, listProducts, getAvailableTimes, getWaitersLeft, getOpsSettings, placeOrder, isAuthError } from '../api/backend';
 import { formatPrice, parseLocalDate, toLocalDateString } from '../utils/format';
 import { readCart, writeCart, clearCart } from '../utils/cart';
-import { menuPricePerPerson, serviceLabel, depositAmount, DEPOSIT_PERCENT } from '../shared/pricing';
+import { menuPricePerPerson, serviceLabel, depositAmount, waitersTotal, DEPOSIT_PERCENT } from '../shared/pricing';
+import { OPS_DEFAULTS, suggestedWaiters } from '../shared/rules';
 import { categoryLabel } from '../constants/categories';
 import MenuItemsList from './MenuItemsList';
 
@@ -37,6 +38,10 @@ function CartModal({ isOpen, onClose }) {
   const [availableTimes, setAvailableTimes] = useState([]);
   const [showExtras, setShowExtras] = useState(false);
   const [triedSubmit, setTriedSubmit] = useState(false);
+  const [ops, setOps] = useState(OPS_DEFAULTS);
+  const [waiters, setWaiters] = useState(0); // 0 = sin servicio de garzones
+  const [waitersEdited, setWaitersEdited] = useState(false);
+  const [waitersLeft, setWaitersLeft] = useState(null);
   const navigate = useNavigate();
   const closeRef = useRef(null);
 
@@ -76,10 +81,11 @@ function CartModal({ isOpen, onClose }) {
     (async () => {
       setLoading(true);
       try {
-        const [m, p] = await Promise.all([listMenus(), listProducts()]);
+        const [m, p, o] = await Promise.all([listMenus(), listProducts(), getOpsSettings()]);
         if (cancelled) return;
         setMenus(m);
         setProducts(p);
+        setOps(o);
       } catch (error) {
         if (!cancelled) handleApiError('Error al cargar tu pedido', error);
       } finally {
@@ -92,20 +98,27 @@ function CartModal({ isOpen, onClose }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, user]);
 
+  // Los horarios dependen de la fecha y de cuántas personas son (el cupo se mide por personas).
+  const peopleForTimes = Math.max(1, parseInt(cart?.peopleCount, 10) || 1);
   useEffect(() => {
     let cancelled = false;
+    let timer;
     (async () => {
       if (!eventDate || !user || user.role === 'admin' || !parseLocalDate(eventDate)) {
         setAvailableTimes([]);
         setDeliveryTime('');
+        setWaitersLeft(null);
         return;
       }
       setLoadingTimes(true);
+      await new Promise((r) => (timer = setTimeout(r, 300)));
+      if (cancelled) return;
       try {
-        const times = await getAvailableTimes(eventDate);
+        const [times, left] = await Promise.all([getAvailableTimes(eventDate, peopleForTimes), getWaitersLeft(eventDate)]);
         if (cancelled) return;
         setAvailableTimes(times);
-        setDeliveryTime(times[0] || '');
+        setDeliveryTime((prev) => (times.includes(prev) ? prev : times[0] || ''));
+        setWaitersLeft(left);
       } catch (error) {
         if (cancelled) return;
         handleApiError('Error al cargar horarios', error);
@@ -117,9 +130,10 @@ function CartModal({ isOpen, onClose }) {
     })();
     return () => {
       cancelled = true;
+      clearTimeout(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [eventDate, user]);
+  }, [eventDate, user, peopleForTimes]);
 
   const menu = useMemo(() => menus.find((m) => m.id === cart?.menuId) || null, [menus, cart]);
   const menuProductIds = useMemo(() => new Set(menu?.items.map((i) => i.productId)), [menu]);
@@ -142,10 +156,19 @@ function CartModal({ isOpen, onClose }) {
   const perPerson = menu ? menuPricePerPerson(menu) : 0;
   const menuTotal = perPerson * people;
   const extrasSum = extras.reduce((s, e) => s + e.product.price * e.quantity, 0);
-  const total = menuTotal + extrasSum;
+  const suggested = suggestedWaiters(people, ops.peoplePerWaiter);
+  const waitersSum = waitersTotal(waiters, ops.waiterPrice);
+  const tooManyWaiters = waiters > 0 && waitersLeft != null && waiters > waitersLeft;
+  const tooManyPeople = people > ops.maxPeoplePerSlot;
+  const total = menuTotal + extrasSum + waitersSum;
   const deposit = depositAmount(total);
   const payNow = paymentPlan === 'full' ? total : deposit;
   const peopleInvalid = !menu || people < (menu.minPeople || 1) || people > 10000;
+
+  // Mientras el cliente no cambie la cantidad a mano, los garzones siguen la sugerencia.
+  useEffect(() => {
+    if (waiters > 0 && !waitersEdited && suggested > 0 && waiters !== suggested) setWaiters(suggested);
+  }, [suggested, waiters, waitersEdited]);
 
   const update = (patch) => {
     const next = { ...cart, ...patch };
@@ -162,6 +185,14 @@ function CartModal({ isOpen, onClose }) {
 
   const handleCheckout = async () => {
     if (!menu) return;
+    if (tooManyPeople) {
+      toast.error(`Para más de ${ops.maxPeoplePerSlot} personas escríbenos y lo coordinamos.`);
+      return;
+    }
+    if (tooManyWaiters) {
+      toast.error(waitersLeft === 0 ? 'Ya no quedan garzones para esa fecha.' : `Para esa fecha quedan ${waitersLeft} garzones.`);
+      return;
+    }
     if (!eventDate || !deliveryTime || !address.trim() || peopleInvalid) {
       setTriedSubmit(true);
       toast.error(
@@ -186,12 +217,15 @@ function CartModal({ isOpen, onClose }) {
         address: address.trim(),
         extras: extras.map((e) => ({ productId: e.product.id, quantity: e.quantity })),
         paymentPlan,
+        waiters,
       });
       clearCart();
       setEventDate('');
       setDeliveryTime('');
       setAddress('');
       setPaymentPlan('deposit');
+      setWaiters(0);
+      setWaitersEdited(false);
       setTriedSubmit(false);
       toast.success(
         `¡Pedido recibido! Para reservarlo, el pago ${paymentPlan === 'full' ? 'total' : `del abono (${DEPOSIT_PERCENT}%)`} es de ${formatPrice(result?.dueNow ?? payNow)}. Te contactaremos para coordinarlo.`,
@@ -305,7 +339,78 @@ function CartModal({ isOpen, onClose }) {
                 {people > 0 && people < menu.minPeople && (
                   <p className="mt-1 text-sm text-red-600">Este menú es para {menu.minPeople} personas o más.</p>
                 )}
+                {tooManyPeople && (
+                  <p className="mt-1 text-sm text-amber-700" role="status">
+                    Para más de {ops.maxPeoplePerSlot} personas{' '}
+                    <Link to="/contact" onClick={onClose} className="underline font-medium">
+                      escríbenos
+                    </Link>{' '}
+                    y lo coordinamos.
+                  </p>
+                )}
               </div>
+
+              {/* Garzones */}
+              <section aria-label="Servicio de garzones" className="rounded-lg border border-secondary p-4 space-y-2">
+                <label className="flex items-start gap-3 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={waiters > 0}
+                    onChange={(e) => {
+                      setWaitersEdited(false);
+                      setWaiters(e.target.checked ? Math.max(1, suggested) : 0);
+                    }}
+                    className="mt-1"
+                  />
+                  <span>
+                    <span className="font-medium inline-flex items-center gap-1">
+                      <UserCheck className="w-4 h-4" /> Agregar garzones
+                    </span>
+                    <span className="block text-sm text-muted">
+                      {formatPrice(ops.waiterPrice)} por garzón por evento. Sugerimos uno cada {ops.peoplePerWaiter} personas.
+                    </span>
+                  </span>
+                </label>
+                {waiters > 0 && (
+                  <div className="flex items-center gap-3 pl-7">
+                    <button
+                      onClick={() => {
+                        setWaitersEdited(true);
+                        setWaiters(Math.max(1, waiters - 1));
+                      }}
+                      disabled={waiters <= 1}
+                      className="p-1.5 bg-secondary rounded-md hover:bg-primary disabled:opacity-40"
+                      aria-label="Un garzón menos"
+                    >
+                      <Minus className="w-4 h-4" />
+                    </button>
+                    <span className="w-8 text-center font-medium tabular-nums" aria-live="polite" aria-label="Garzones">
+                      {waiters}
+                    </span>
+                    <button
+                      onClick={() => {
+                        setWaitersEdited(true);
+                        setWaiters(Math.min(1000, waiters + 1));
+                      }}
+                      disabled={waitersLeft != null && waiters >= waitersLeft}
+                      className="p-1.5 bg-secondary rounded-md hover:bg-primary disabled:opacity-40"
+                      aria-label="Un garzón más"
+                    >
+                      <Plus className="w-4 h-4" />
+                    </button>
+                    <span className="text-sm text-muted">
+                      {waiters === suggested ? 'sugerido para ' + people + ' personas' : `sugerimos ${suggested}`}
+                    </span>
+                  </div>
+                )}
+                {waiters > 0 && waitersLeft != null && (
+                  <p className={`pl-7 text-sm ${tooManyWaiters ? 'text-red-600' : 'text-muted'}`} role="status">
+                    {waitersLeft === 0
+                      ? 'Ya no quedan garzones para esa fecha.'
+                      : `Para esa fecha ${waitersLeft === 1 ? 'queda 1 garzón disponible' : `quedan ${waitersLeft} garzones disponibles`}.`}
+                  </p>
+                )}
+              </section>
 
               {/* Extras */}
               <section aria-label="Extras">
@@ -412,7 +517,7 @@ function CartModal({ isOpen, onClose }) {
                   </div>
                   {eventDate && !loadingTimes && availableTimes.length === 0 && (
                     <p className="mt-1 text-sm text-amber-700" role="status">
-                      No quedan horarios para esa fecha. Prueba con otro día.
+                      No quedan horarios para esa fecha y esa cantidad de personas. Prueba con otro día.
                     </p>
                   )}
                 </div>
@@ -471,6 +576,14 @@ function CartModal({ isOpen, onClose }) {
                   <span>{formatPrice(extrasSum)}</span>
                 </div>
               )}
+              {waiters > 0 && (
+                <div className="flex justify-between">
+                  <span>
+                    Garzones: {waiters} × {formatPrice(ops.waiterPrice)}
+                  </span>
+                  <span>{formatPrice(waitersSum)}</span>
+                </div>
+              )}
               <div className="flex justify-between font-semibold text-lg pt-1">
                 <span>Total</span>
                 <span>{formatPrice(total)}</span>
@@ -482,7 +595,7 @@ function CartModal({ isOpen, onClose }) {
               <button
                 onClick={handleCheckout}
                 className="mt-3 w-full bg-primary px-4 py-3 rounded-lg hover:bg-primary/90 shadow-md disabled:bg-gray-400 disabled:cursor-not-allowed"
-                disabled={loadingTimes || submitting}
+                disabled={loadingTimes || submitting || tooManyPeople || tooManyWaiters}
               >
                 {submitting ? 'Enviando pedido…' : 'Confirmar pedido'}
               </button>

@@ -78,6 +78,11 @@ function orderTable(order: any) {
       `${clp(order.price_per_person)} × ${esc(order.people_count)}<br>${clp(order.price_per_person * order.people_count)}`,
     );
     for (const e of order.extras || []) rows += row(`Extra: ${esc(e.quantity)} × ${esc(e.name)}`, clp(e.price * e.quantity));
+    if (order.waiters > 0)
+      rows += row(
+        `Garzones: ${esc(order.waiters)} × ${clp(order.waiter_price)}`,
+        clp(order.waiters * order.waiter_price)
+      );
   } else {
     for (const i of order.items || []) rows += row(`${esc(i.quantity)} × ${esc(i.name)}`, clp(i.price * i.quantity));
   }
