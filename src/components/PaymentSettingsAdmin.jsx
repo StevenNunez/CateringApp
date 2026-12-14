@@ -4,7 +4,7 @@ import { AlertTriangle, CheckCircle2 } from 'lucide-react';
 import { getPaymentSettings, savePaymentSettings } from '../api/backend';
 import { ACCOUNT_TYPES, hasBankData, paymentSetupIssues } from '../shared/payments';
 
-const field = 'mt-1 w-full p-2 border rounded-lg bg-background';
+const field = 'input mt-1';
 const looksLikeNumber = (v) => /^[\d\s.-]{5,}$/.test(String(v || '').trim());
 /** RUT chileno: 12.345.678-9 o 12345678-K (se valida el dígito verificador). */
 export function validRut(rut) {
@@ -81,17 +81,17 @@ export default function PaymentSettingsAdmin({ onSaved }) {
         value={form[k]}
         onChange={set(k)}
         aria-invalid={Boolean(tried && errors[k])}
-        className={`${field} ${tried && errors[k] ? 'border-red-500' : 'border-secondary'}`}
+        className={`${field} ${tried && errors[k] ? 'border-danger/60' : 'border-line'}`}
         {...props}
       />
-      {tried && errors[k] && <span className="block text-xs text-red-600 mt-1">{errors[k]}</span>}
+      {tried && errors[k] && <span className="block text-xs text-danger mt-1">{errors[k]}</span>}
     </label>
   );
 
   return (
     <form onSubmit={submit} aria-label="Datos de pago" className="max-w-2xl mx-auto space-y-6 animate-fade-in" noValidate>
       {issues.length > 0 ? (
-        <div className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-amber-900 text-sm" role="status">
+        <div className="rounded-lg border border-warning/30 bg-warning-soft p-4 text-warning text-sm" role="status">
           <p className="font-semibold flex items-center gap-2">
             <AlertTriangle className="w-4 h-4" /> Para que tus clientes puedan pagar solos, completa:
           </p>
@@ -103,19 +103,19 @@ export default function PaymentSettingsAdmin({ onSaved }) {
           <p className="mt-1">Con una de las dos opciones lista, el cliente ya puede pagar.</p>
         </div>
       ) : (
-        <p className="rounded-lg border border-green-300 bg-green-50 p-3 text-green-800 text-sm flex items-center gap-2" role="status">
+        <p className="rounded-lg border border-success/30 bg-success-soft p-3 text-success text-sm flex items-center gap-2" role="status">
           <CheckCircle2 className="w-4 h-4" /> Tus clientes pueden pagar con Mercado Pago y por transferencia.
         </p>
       )}
 
-      <section className="rounded-lg shadow-md p-6 space-y-3">
-        <h2 className="text-xl font-headline font-bold">Transferencia bancaria</h2>
+      <section className="card p-6 space-y-3">
+        <h2 className="title-card text-xl">Transferencia bancaria</h2>
         <p className="text-sm text-muted">
           Estos datos los ven tus clientes en sus pedidos y en el correo de confirmación. Cuando un cliente avise que
           transfirió, te llega un correo: revisa tu cuenta y registra el pago en Pedidos.
         </p>
         {misplaced && (
-          <div className="rounded-lg bg-red-50 border border-red-200 p-3 text-sm text-red-800">
+          <div className="notice-danger text-sm">
             En “Tipo de cuenta” quedó <strong>{form.accountType}</strong>, que parece un número de cuenta.
             <button
               type="button"
@@ -136,14 +136,14 @@ export default function PaymentSettingsAdmin({ onSaved }) {
               value={ACCOUNT_TYPES.includes(form.accountType) ? form.accountType : ''}
               onChange={set('accountType')}
               aria-invalid={Boolean(tried && errors.accountType)}
-              className={`${field} ${tried && errors.accountType ? 'border-red-500' : 'border-secondary'}`}
+              className={`${field} ${tried && errors.accountType ? 'border-danger/60' : 'border-line'}`}
             >
               <option value="">Elige el tipo</option>
               {ACCOUNT_TYPES.map((t) => (
                 <option key={t}>{t}</option>
               ))}
             </select>
-            {tried && errors.accountType && <span className="block text-xs text-red-600 mt-1">{errors.accountType}</span>}
+            {tried && errors.accountType && <span className="block text-xs text-danger mt-1">{errors.accountType}</span>}
           </label>
           {input('accountNumber', 'Número de cuenta', { inputMode: 'numeric', placeholder: 'Ej: 00-123-45678-09' })}
           {input('holderName', 'Titular', { placeholder: 'Nombre o razón social' })}
@@ -152,8 +152,8 @@ export default function PaymentSettingsAdmin({ onSaved }) {
         </div>
       </section>
 
-      <section className="rounded-lg shadow-md p-6 space-y-3">
-        <h2 className="text-xl font-headline font-bold">Mercado Pago</h2>
+      <section className="card p-6 space-y-3">
+        <h2 className="title-card text-xl">Mercado Pago</h2>
         <label className="flex items-start gap-3">
           <input type="checkbox" checked={form.mercadopagoEnabled} onChange={set('mercadopagoEnabled')} className="mt-1" />
           <span>
@@ -167,7 +167,7 @@ export default function PaymentSettingsAdmin({ onSaved }) {
       </section>
 
       <div className="text-center">
-        <button type="submit" disabled={saving} className="px-6 py-3 rounded-lg bg-primary font-semibold shadow-md disabled:opacity-60">
+        <button type="submit" disabled={saving} className="btn-primary">
           {saving ? 'Guardando…' : 'Guardar datos de pago'}
         </button>
       </div>

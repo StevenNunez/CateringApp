@@ -78,7 +78,7 @@ export default function PayOptions({ order, settings, onPaid }) {
             type="button"
             disabled={Boolean(busy)}
             onClick={() => payMp('due')}
-            className="inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-sky-600 text-white font-semibold hover:bg-sky-700 disabled:opacity-60"
+            className="btn bg-info text-white hover:bg-info/90"
           >
             <CreditCard className="w-4 h-4" />
             {busy === 'due' ? 'Abriendo…' : `Pagar ${formatPrice(due)} con Mercado Pago`}
@@ -88,7 +88,7 @@ export default function PayOptions({ order, settings, onPaid }) {
               type="button"
               disabled={Boolean(busy)}
               onClick={() => payMp('all')}
-              className="px-3 py-2 rounded-lg border border-sky-600 text-sky-800 font-semibold hover:bg-sky-50 disabled:opacity-60"
+              className="btn border border-info/60 text-info hover:bg-info-soft"
             >
               {busy === 'all' ? 'Abriendo…' : `Pagar todo (${formatPrice(all)})`}
             </button>
@@ -101,18 +101,18 @@ export default function PayOptions({ order, settings, onPaid }) {
             type="button"
             onClick={() => setShowBank(!showBank)}
             aria-expanded={showBank}
-            className="inline-flex items-center gap-2 text-sm font-semibold underline underline-offset-2"
+            className="inline-flex items-center gap-2 min-h-[2.75rem] text-sm font-semibold underline underline-offset-2"
           >
             <Landmark className="w-4 h-4" /> Pagar por transferencia
           </button>
           {showBank && (
-            <div className="mt-2 rounded-lg bg-white/70 border border-secondary p-3 text-foreground" aria-label="Datos para transferir">
+            <div className="mt-2 rounded-lg bg-surface border border-line p-3 text-foreground" aria-label="Datos para transferir">
               <dl className="grid grid-cols-[auto_1fr_auto] gap-x-2 gap-y-1 text-sm">
                 {bankRows.map(([k, v]) => (
                   <div key={k} className="contents">
                     <dt className="text-muted">{k}</dt>
                     <dd className="font-medium break-all">{v}</dd>
-                    <button type="button" onClick={() => copy(v)} aria-label={`Copiar ${k}`} className="text-muted hover:text-foreground">
+                    <button type="button" onClick={() => copy(v)} aria-label={`Copiar ${k}`} className="p-1.5 -m-1 rounded text-muted hover:text-foreground hover:bg-secondary">
                       <Copy className="w-3.5 h-3.5" />
                     </button>
                   </div>
@@ -131,7 +131,7 @@ export default function PayOptions({ order, settings, onPaid }) {
                   type="button"
                   disabled={Boolean(busy)}
                   onClick={report}
-                  className="mt-2 px-3 py-1.5 rounded-lg bg-primary text-foreground font-semibold disabled:opacity-60"
+                  className="btn-primary btn-sm mt-2"
                 >
                   {busy === 'transfer' ? 'Enviando…' : 'Ya transferí'}
                 </button>

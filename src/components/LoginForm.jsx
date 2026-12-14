@@ -41,13 +41,13 @@ function LoginForm() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center font-sans bg-background text-foreground dark:bg-dark-background dark:text-dark-foreground py-16">
-      <div className="bg-background dark:bg-dark-background rounded-lg shadow-lg p-8 w-full max-w-md">
+    <div className="min-h-[80vh] flex items-center justify-center px-4 py-12">
+      <div className="card p-6 sm:p-8 w-full max-w-md">
         <div className="flex items-center justify-center mb-6">
-          <LogIn className="w-8 h-8 text-primary dark:text-dark-primary mr-2" />
-          <h2 className="text-3xl font-headline font-bold">Iniciar Sesión</h2>
+          <LogIn className="w-8 h-8 text-primary-ink mr-2" />
+          <h1 className="title-page">Iniciar sesión</h1>
         </div>
-        <p className="text-center text-muted dark:text-dark-muted mb-8">
+        <p className="text-center text-muted mb-8">
           {location.state?.reason || 'Accede a tu cuenta para disfrutar de nuestro menú'}
         </p>
         {import.meta.env.MODE === 'mock' && (
@@ -56,25 +56,25 @@ function LoginForm() {
           </p>
         )}
         {error && (
-          <p className="text-red-500 dark:text-red-400 text-center mb-6">{error}</p>
+          <p className="notice-danger text-center text-sm mb-6" role="alert">{error}</p>
         )}
         <form onSubmit={handleSubmit} className="space-y-6">
           <div>
-            <label htmlFor="email" className="block text-sm font-medium text-muted dark:text-dark-muted">
-              Correo Electrónico
+            <label htmlFor="email" className="label">
+              Correo electrónico
             </label>
             <input
               type="email"
               id="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="mt-1 w-full p-3 border border-secondary dark:border-dark-secondary rounded-md bg-background dark:bg-dark-background text-foreground dark:text-dark-foreground focus:ring-primary dark:focus:ring-dark-primary focus:outline-none transition"
+              className="input"
               placeholder="tucorreo@ejemplo.com"
               required
             />
           </div>
           <div>
-            <label htmlFor="password" className="block text-sm font-medium text-muted dark:text-dark-muted">
+            <label htmlFor="password" className="label">
               Contraseña
             </label>
             <div className="relative">
@@ -83,7 +83,7 @@ function LoginForm() {
                 id="password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="mt-1 w-full p-3 border border-secondary dark:border-dark-secondary rounded-md bg-background dark:bg-dark-background text-foreground dark:text-dark-foreground focus:ring-primary dark:focus:ring-dark-primary focus:outline-none transition pr-12"
+                className="input pr-12"
                 placeholder="••••••••"
                 autoComplete="current-password"
                 required
@@ -100,27 +100,25 @@ function LoginForm() {
           </div>
           <button
             type="submit"
-            className={`w-full p-3 rounded-md font-medium text-foreground dark:text-dark-foreground transition transform hover:scale-105 ${
-              loading ? 'bg-gray-400 cursor-not-allowed' : 'bg-primary hover:bg-primary/90 dark:bg-dark-primary dark:hover:bg-dark-primary/90'
-            }`}
+            className="btn-primary w-full text-base"
             disabled={loading}
           >
             {loading ? (
               <span className="flex items-center justify-center">
-                <svg className="animate-spin h-5 w-5 mr-2 text-foreground dark:text-dark-foreground" viewBox="0 0 24 24">
+                <svg className="animate-spin h-5 w-5 mr-2 text-foreground" viewBox="0 0 24 24">
                   <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
                   <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8h8a8 8 0 01-8 8 8 8 0 01-8-8z"></path>
                 </svg>
-                Cargando...
+                Cargando…
               </span>
             ) : (
-              'Iniciar Sesión'
+              'Iniciar sesión'
             )}
           </button>
         </form>
-        <p className="text-center text-muted dark:text-dark-muted mt-6">
+        <p className="text-center text-muted mt-6">
           ¿No tienes cuenta?{' '}
-          <Link to="/signup" state={location.state} className="text-primary dark:text-dark-primary hover:underline">
+          <Link to="/signup" state={location.state} className="link">
             Regístrate
           </Link>
         </p>

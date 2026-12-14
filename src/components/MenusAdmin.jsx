@@ -13,7 +13,7 @@ import MenuItemsList from './MenuItemsList';
 
 const EMPTY = { name: '', serviceType: 'Breakfast', description: '', imageUrl: null, minPeople: '10', active: true, items: [] };
 const field =
-  'w-full p-3 border border-secondary rounded-lg bg-background text-foreground focus:ring-2 focus:ring-primary';
+  'w-full p-3 border border-line rounded-lg bg-background text-foreground focus:ring-2 focus:ring-primary';
 
 /** Panel de administración: crear y editar menús (productos + porciones por persona). */
 export default function MenusAdmin({ products }) {
@@ -133,8 +133,8 @@ export default function MenusAdmin({ products }) {
 
   return (
     <div className="animate-fade-in">
-      <form onSubmit={submit} className="bg-background rounded-lg shadow-lg p-6 mb-10 space-y-5" aria-label="Formulario de menú">
-        <h2 className="text-2xl font-headline font-bold">{editingId ? 'Editar menú' : 'Crear menú'}</h2>
+      <form onSubmit={submit} className="card p-6 mb-10 space-y-5" aria-label="Formulario de menú">
+        <h2 className="title-section">{editingId ? 'Editar menú' : 'Crear menú'}</h2>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <label className="md:col-span-2 text-sm text-muted">
             Nombre
@@ -160,7 +160,7 @@ export default function MenusAdmin({ products }) {
             <div className="text-sm text-muted space-y-2">
               <p>Foto del menú (JPG, PNG o WEBP, hasta 5 MB). Sin foto se muestra una ilustración del servicio.</p>
               <div className="flex gap-3 items-center">
-                <label className="px-3 py-2 rounded-lg bg-secondary hover:bg-primary cursor-pointer text-foreground">
+                <label className="btn-secondary">
                   {uploading ? 'Subiendo…' : form.imageUrl ? 'Cambiar foto' : 'Subir foto'}
                   <input
                     type="file"
@@ -172,7 +172,7 @@ export default function MenusAdmin({ products }) {
                   />
                 </label>
                 {form.imageUrl && (
-                  <button type="button" onClick={() => setForm({ ...form, imageUrl: null })} className="text-red-600 hover:underline">
+                  <button type="button" onClick={() => setForm({ ...form, imageUrl: null })} className="text-danger hover:underline">
                     Quitar foto
                   </button>
                 )}
@@ -218,11 +218,11 @@ export default function MenusAdmin({ products }) {
                       max="20"
                       value={i.portions}
                       onChange={(e) => setPortions(i.productId, e.target.value)}
-                      className="w-20 p-2 border border-secondary rounded-lg bg-background"
+                      className="input w-20"
                       aria-label={`Porciones de ${i.product.name} por persona`}
                     />
                   </label>
-                  <button type="button" onClick={() => removeItem(i.productId)} className="text-muted hover:text-red-600" aria-label={`Quitar ${i.product.name}`}>
+                  <button type="button" onClick={() => removeItem(i.productId)} className="text-muted hover:text-danger" aria-label={`Quitar ${i.product.name}`}>
                     <Trash2 className="w-5 h-5" />
                   </button>
                 </li>
@@ -238,31 +238,31 @@ export default function MenusAdmin({ products }) {
                 </option>
               ))}
             </select>
-            <button type="button" onClick={addItem} disabled={!addProductId} className="shrink-0 inline-flex items-center gap-1 px-4 rounded-lg bg-secondary hover:bg-primary disabled:opacity-50">
+            <button type="button" onClick={addItem} disabled={!addProductId} className="btn-secondary shrink-0">
               <Plus className="w-4 h-4" /> Agregar
             </button>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-4 border-t border-secondary pt-4">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-t border-line pt-4">
           <p>
-            Precio por persona: <strong className="text-primary text-lg">{formatPrice(preview)}</strong>
+            Precio por persona: <strong className="text-primary-ink text-lg">{formatPrice(preview)}</strong>
             <span className="block text-xs text-muted">Se calcula con el precio de cada producto × sus porciones.</span>
           </p>
           <div className="flex gap-2">
             {editingId && (
-              <button type="button" onClick={reset} className="px-5 py-2.5 rounded-lg bg-secondary">
+              <button type="button" onClick={reset} className="btn-secondary">
                 Cancelar
               </button>
             )}
-            <button type="submit" disabled={saving} className="px-5 py-2.5 rounded-lg bg-primary shadow-md hover:bg-primary/90 disabled:opacity-60">
+            <button type="submit" disabled={saving} className="btn-primary">
               {saving ? 'Guardando…' : editingId ? 'Guardar cambios' : 'Crear menú'}
             </button>
           </div>
         </div>
       </form>
 
-      {error && <p className="mb-4 text-red-600">{error}</p>}
+      {error && <p className="mb-4 text-danger">{error}</p>}
       {loading ? (
         <p className="text-muted animate-pulse">Cargando menús…</p>
       ) : menus.length === 0 ? (
@@ -280,19 +280,19 @@ export default function MenusAdmin({ products }) {
               <p className="text-xs uppercase tracking-wide text-muted">
                 {serviceLabel(m.serviceType)} {!m.active && '· oculto'}
               </p>
-              <h3 className="text-lg font-headline font-bold">{m.name}</h3>
+              <h3 className="title-card">{m.name}</h3>
               <p className="text-sm text-muted mb-2">
                 {formatPrice(m.pricePerPerson)} por persona · desde {m.minPeople} personas
               </p>
               <MenuItemsList items={m.items} />
               <div className="mt-4 flex gap-3 text-sm">
-                <button onClick={() => edit(m)} className="inline-flex items-center gap-1 text-primary font-medium">
+                <button onClick={() => edit(m)} className="inline-flex items-center gap-1 text-primary-ink font-medium">
                   <Pencil className="w-4 h-4" /> Editar
                 </button>
                 <button onClick={() => toggleActive(m)} className="inline-flex items-center gap-1">
                   {m.active ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />} {m.active ? 'Ocultar' : 'Mostrar'}
                 </button>
-                <button onClick={() => setConfirmDelete(m)} className="inline-flex items-center gap-1 text-red-600 ml-auto" aria-label={`Eliminar ${m.name}`}>
+                <button onClick={() => setConfirmDelete(m)} className="inline-flex items-center gap-1 text-danger ml-auto" aria-label={`Eliminar ${m.name}`}>
                   <Trash2 className="w-4 h-4" /> Eliminar
                 </button>
               </div>
@@ -302,15 +302,15 @@ export default function MenusAdmin({ products }) {
       )}
 
       {confirmDelete && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50" role="dialog" aria-modal="true">
+        <div className="fixed inset-0 bg-foreground/50 flex items-center justify-center z-50 p-4" role="dialog" aria-modal="true">
           <div className="bg-background rounded-lg p-6 max-w-md w-full shadow-xl">
-            <h3 className="text-lg font-headline font-bold mb-2">¿Eliminar "{confirmDelete.name}"?</h3>
+            <h3 className="title-card mb-2">¿Eliminar "{confirmDelete.name}"?</h3>
             <p className="text-muted mb-6">Los pedidos ya hechos con este menú se conservan. Si solo quieres que no se vea, usa "Ocultar".</p>
             <div className="flex gap-4">
-              <button onClick={() => remove(confirmDelete.id)} className="flex-1 bg-red-600 text-white px-4 py-2 rounded-lg">
+              <button onClick={() => remove(confirmDelete.id)} className="btn-danger flex-1">
                 Eliminar
               </button>
-              <button onClick={() => setConfirmDelete(null)} className="flex-1 bg-secondary px-4 py-2 rounded-lg">
+              <button onClick={() => setConfirmDelete(null)} className="btn-secondary flex-1">
                 Cancelar
               </button>
             </div>

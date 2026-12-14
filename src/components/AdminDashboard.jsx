@@ -3,7 +3,7 @@ import { useState, useEffect, useContext } from 'react';
 import { AuthContext } from '../contexts/AuthContext';
 import { toast } from 'react-toastify';
 import { useNavigate, Link } from 'react-router-dom';
-import { Calendar as CalendarIcon, ShoppingCart, X, Check, Trash2 } from 'lucide-react';
+import { Calendar as CalendarIcon, ShoppingCart, X, Check, Trash2, ImagePlus } from 'lucide-react';
 import Calendar from 'react-calendar';
 import 'react-calendar/dist/Calendar.css';
 import {
@@ -53,10 +53,10 @@ function PaymentControls({ order, onSave }) {
     }
   };
   return (
-    <div className="rounded-lg border border-secondary p-3 text-sm space-y-2" aria-label={`Pagos del pedido ${orderCode(order.id)}`}>
+    <div className="rounded-lg border border-line bg-background/60 p-3 text-sm space-y-2" aria-label={`Pagos del pedido ${orderCode(order.id)}`}>
       <p className="font-semibold">{p.label}</p>
       {order.transferReportedAt && (
-        <p className="text-blue-700 font-semibold" role="status">
+        <p className="text-info font-semibold" role="status">
           El cliente avisó una transferencia el {new Date(order.transferReportedAt).toLocaleString('es-CL')}. Revisa tu cuenta y registra el pago.
         </p>
       )}
@@ -66,12 +66,12 @@ function PaymentControls({ order, onSave }) {
       </p>
       <div className="flex flex-wrap gap-2">
         {p.paid < p.deposit && (
-          <button disabled={saving} onClick={() => save(p.deposit)} className="px-3 py-1.5 rounded-lg bg-secondary hover:bg-primary">
+          <button disabled={saving} onClick={() => save(p.deposit)} className="btn-secondary btn-sm">
             Registrar abono ({formatPrice(p.deposit)})
           </button>
         )}
         {p.paid < p.total && (
-          <button disabled={saving} onClick={() => save(p.total)} className="px-3 py-1.5 rounded-lg bg-secondary hover:bg-primary">
+          <button disabled={saving} onClick={() => save(p.total)} className="btn-secondary btn-sm">
             Registrar pago total
           </button>
         )}
@@ -87,7 +87,7 @@ function PaymentControls({ order, onSave }) {
           max={p.total}
           value={amount}
           onChange={(e) => setAmount(e.target.value)}
-          className="w-32 p-1.5 border border-secondary rounded-lg bg-background"
+          className="input w-32 min-h-[2.25rem] py-1"
         />
         <button
           disabled={saving || Number(amount) === p.paid}
@@ -99,12 +99,31 @@ function PaymentControls({ order, onSave }) {
             }
             save(v);
           }}
-          className="px-3 py-1.5 rounded-lg bg-primary disabled:opacity-50"
+          className="btn-primary btn-sm"
         >
           Guardar
         </button>
       </div>
     </div>
+  );
+}
+
+function StatusSelect({ order, statuses, onChange }) {
+  return (
+    <select
+      value={order.status || 'Pending'}
+      onChange={(e) => onChange(order.id, e.target.value)}
+      disabled={order.status === 'Cancelled'}
+      title={order.status === 'Cancelled' ? 'Un pedido cancelado no se puede reabrir' : undefined}
+      className="input min-w-[10rem]"
+      aria-label={`Actualizar estado del pedido ${orderCode(order.id)}`}
+    >
+      {statuses.map((status) => (
+        <option key={status} value={status}>
+          {getStatusText(status)}
+        </option>
+      ))}
+    </select>
   );
 }
 
@@ -317,10 +336,10 @@ function AdminDashboard() {
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center min-h-screen bg-background dark:bg-dark-background">
-        <div className="text-center text-muted dark:text-dark-muted animate-pulse">
+      <div className="flex items-center justify-center min-h-[60vh]">
+        <div className="text-center text-muted animate-pulse">
           <ShoppingCart className="w-12 h-12 mx-auto mb-4" />
-          <p className="text-lg font-semibold">Cargando datos...</p>
+          <p className="text-lg font-semibold">Cargando datos…</p>
         </div>
       </div>
     );
@@ -328,160 +347,155 @@ function AdminDashboard() {
 
   if (!user || user.role !== 'admin') {
     return (
-      <div className="flex flex-col items-center justify-center min-h-screen bg-background dark:bg-dark-background">
-        <p className="text-2xl font-headline font-bold text-foreground dark:text-dark-foreground mb-4">
-          Acceso Restringido
-        </p>
-        <p className="text-muted dark:text-dark-muted mb-6">
+      <div className="flex flex-col items-center justify-center min-h-[60vh] px-4 text-center">
+        <p className="title-section mb-3">Acceso restringido</p>
+        <p className="text-muted mb-6">
           Debes ser administrador para acceder a este panel.
         </p>
         <Link
           to="/login"
-          className="px-6 py-3 bg-primary text-foreground dark:bg-dark-primary dark:text-dark-foreground rounded-lg hover:bg-primary/90 dark:hover:bg-dark-primary/90 transition-shadow duration-300 shadow-md"
+          className="btn-primary"
         >
-          Iniciar Sesión
+          Iniciar sesión
         </Link>
       </div>
     );
   }
 
+  const resetForm = () => {
+    setForm({
+      name: '',
+      price: '',
+      description: '',
+      stock: '',
+      imageUrl: '',
+      category: 'Breakfast',
+      isVegetarian: false,
+      isCombo: false,
+      returnable: false,
+    });
+    setEditingId(null);
+    setImageFile(null);
+  };
+
   return (
-    <div className="container mx-auto px-4 py-16 font-sans bg-background text-foreground dark:bg-dark-background dark:text-dark-foreground">
-      <h1 className="text-4xl font-headline font-bold text-center mb-12 print:hidden">Panel de Administración</h1>
-      {error && (
-        <div className="mb-6 p-4 bg-red-100 dark:bg-red-900/50 text-red-500 dark:text-red-400 rounded-lg text-center animate-fade-in">
-          {error}
-        </div>
-      )}
+    <div className="container mx-auto px-4 py-10 sm:py-14">
+      <h1 className="title-page text-center mb-8 sm:mb-10 print:hidden">Panel de administración</h1>
+      {error && <div className="notice-danger mb-6 text-center animate-fade-in">{error}</div>}
 
       {paySettings && !canCustomersPay(paySettings) && (
-        <div className="print:hidden max-w-3xl mx-auto mb-6 p-4 rounded-lg border border-red-200 bg-red-50 text-red-800 flex flex-col sm:flex-row items-center gap-3" role="alert">
+        <div className="notice-danger print:hidden max-w-3xl mx-auto mb-6 flex flex-col sm:flex-row items-center gap-3" role="alert">
           <p className="flex-1 text-sm">
             <strong>Tus clientes todavía no pueden pagar.</strong> Completa los datos de transferencia (banco, número de
             cuenta, titular y RUT) o activa Mercado Pago. Mientras tanto, no ven cómo pagar el abono.
           </p>
-          <button onClick={() => setActiveTab('payments')} className="px-4 py-2 rounded-lg bg-red-600 text-white font-semibold">
+          <button onClick={() => setActiveTab('payments')} className="btn-danger">
             Completar pagos
           </button>
         </div>
       )}
 
-      <div className="flex flex-wrap justify-center gap-3 mb-8 print:hidden" aria-label="Secciones del panel">
-        {[
-          ['agenda', 'Agenda', 'Ver agenda de servicios'],
-          ['products', 'Productos', 'Ver productos'],
-          ['menus', 'Menús', 'Ver menús'],
-          ['orders', 'Pedidos', 'Ver pedidos'],
-          ['staff', 'Personal', 'Ver personal'],
-          ['shopping', 'Compras', 'Ver lista de compras'],
-          ['finance', 'Finanzas', 'Ver finanzas'],
-          ['costs', 'Recetas y costos', 'Ver recetas y costos'],
-          ['payments', 'Pagos', 'Ver datos de pago'],
-        ].map(([id, label, aria]) => (
-          <button
-            key={id}
-            aria-pressed={activeTab === id}
-            onClick={() => setActiveTab(id)}
-            className={`px-5 py-3 rounded-lg font-medium transition-all duration-300 shadow-md ${
-              activeTab === id
-                ? 'bg-primary text-foreground dark:bg-dark-primary dark:text-dark-foreground'
-                : 'bg-secondary text-foreground dark:bg-dark-secondary dark:text-dark-foreground hover:bg-primary/80 dark:hover:bg-dark-primary/80'
-            }`}
-            aria-label={aria}
-          >
-            {label}
-            {id === 'orders' && pendingCount > 0 && (
-              <span className="ml-2 inline-flex min-w-5 h-5 px-1 items-center justify-center rounded-full bg-red-600 text-white text-xs font-bold" aria-label={`${pendingCount} pendientes`}>
-                {pendingCount}
-              </span>
-            )}
-          </button>
-        ))}
-      </div>
+      <nav
+        className="-mx-4 px-4 mb-8 print:hidden overflow-x-auto scrollbar-none sm:overflow-visible"
+        aria-label="Secciones del panel"
+      >
+        <div className="flex gap-2 w-max sm:w-auto sm:flex-wrap sm:justify-center">
+          {[
+            ['agenda', 'Agenda', 'Ver agenda de servicios'],
+            ['products', 'Productos', 'Ver productos'],
+            ['menus', 'Menús', 'Ver menús'],
+            ['orders', 'Pedidos', 'Ver pedidos'],
+            ['staff', 'Personal', 'Ver personal'],
+            ['shopping', 'Compras', 'Ver lista de compras'],
+            ['finance', 'Finanzas', 'Ver finanzas'],
+            ['costs', 'Recetas y costos', 'Ver recetas y costos'],
+            ['payments', 'Pagos', 'Ver datos de pago'],
+          ].map(([id, label, aria]) => (
+            <button
+              key={id}
+              aria-pressed={activeTab === id}
+              onClick={() => setActiveTab(id)}
+              className={`btn whitespace-nowrap ${
+                activeTab === id ? 'bg-primary text-foreground shadow-sm' : 'bg-surface border border-line hover:bg-secondary'
+              }`}
+              aria-label={aria}
+            >
+              {label}
+              {id === 'orders' && pendingCount > 0 && (
+                <span
+                  className="inline-flex min-w-5 h-5 px-1 items-center justify-center rounded-full bg-danger text-white text-xs font-bold"
+                  aria-label={`${pendingCount} pendientes`}
+                >
+                  {pendingCount}
+                </span>
+              )}
+            </button>
+          ))}
+        </div>
+      </nav>
 
       {activeTab === 'products' && (
         <div className="animate-fade-in">
-          <div className="bg-background dark:bg-dark-background rounded-lg shadow-lg p-6 mb-12">
-            <h2 className="text-2xl font-headline font-bold mb-6">
-              {editingId ? 'Editar Producto' : 'Crear Producto'}
-            </h2>
-            <form onSubmit={handleSubmit} className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <div className="relative">
+          <section className="panel mb-10">
+            <h2 className="title-section mb-6">{editingId ? 'Editar producto' : 'Crear producto'}</h2>
+            <form onSubmit={handleSubmit} className="grid grid-cols-1 md:grid-cols-2 gap-5">
+              <div>
+                <label htmlFor="name" className="label">Nombre</label>
                 <input
                   type="text"
                   id="name"
-                  placeholder=""
                   value={form.name}
                   onChange={(e) => setForm({ ...form, name: e.target.value })}
-                  className="w-full p-3 border border-secondary dark:border-dark-secondary rounded-lg bg-background dark:bg-dark-background text-foreground dark:text-dark-foreground focus:ring-2 focus:ring-primary dark:focus:ring-dark-primary peer"
+                  className="input"
                   required
                 />
-                <label
-                  htmlFor="name"
-                  className="absolute left-3 -top-2.5 text-sm text-muted dark:text-dark-muted bg-background dark:bg-dark-background px-1 transition-all peer-placeholder-shown:top-3 peer-placeholder-shown:text-base peer-focus:-top-2.5 peer-focus:text-sm"
-                >
-                  Nombre
-                </label>
               </div>
-              <div className="relative">
+              <div>
+                <label htmlFor="price" className="label">Precio (CLP)</label>
                 <input
                   type="number"
                   id="price"
-                  placeholder="Precio (CLP)"
+                  inputMode="numeric"
                   value={form.price}
                   onChange={(e) => setForm({ ...form, price: e.target.value })}
-                  className="w-full p-3 border border-secondary dark:border-dark-secondary rounded-lg bg-background dark:bg-dark-background text-foreground dark:text-dark-foreground focus:ring-2 focus:ring-primary dark:focus:ring-dark-primary peer"
+                  className="input"
                   required
                   min="0"
                   step="1"
                 />
-                <label
-                  htmlFor="price"
-                  className="absolute left-3 -top-2.5 text-sm text-muted dark:text-dark-muted bg-background dark:bg-dark-background px-1 transition-all peer-placeholder-shown:top-3 peer-placeholder-shown:text-base peer-focus:-top-2.5 peer-focus:text-sm"
-                >
-                  Precio (CLP)
-                </label>
               </div>
-              <div className="relative col-span-full">
+              <div className="col-span-full">
+                <label htmlFor="description" className="label">Descripción</label>
                 <textarea
                   id="description"
-                  placeholder=""
                   value={form.description}
                   onChange={(e) => setForm({ ...form, description: e.target.value })}
-                  className="w-full p-3 border border-secondary dark:border-dark-secondary rounded-lg bg-background dark:bg-dark-background text-foreground dark:text-dark-foreground focus:ring-2 focus:ring-primary dark:focus:ring-dark-primary peer"
-                  rows="4"
+                  className="input"
+                  rows="3"
                 />
-                <label
-                  htmlFor="description"
-                  className="absolute left-3 -top-2.5 text-sm text-muted dark:text-dark-muted bg-background dark:bg-dark-background px-1 transition-all peer-placeholder-shown:top-3 peer-placeholder-shown:text-base peer-focus:-top-2.5 peer-focus:text-sm"
-                >
-                  Descripción
-                </label>
               </div>
-              <div className="relative">
+              <div>
+                <label htmlFor="stock" className="label">
+                  {usesStock({ category: form.category }) ? 'Stock' : 'Cuántos tienes por día (0 = sin límite)'}
+                </label>
                 <input
                   type="number"
                   id="stock"
-                  placeholder=""
+                  inputMode="numeric"
                   value={form.stock}
                   onChange={(e) => setForm({ ...form, stock: e.target.value })}
-                  className="w-full p-3 border border-secondary dark:border-dark-secondary rounded-lg bg-background dark:bg-dark-background text-foreground dark:text-dark-foreground focus:ring-2 focus:ring-primary dark:focus:ring-dark-primary peer"
+                  className="input"
                   required
                   min="0"
                 />
-                <label
-                  htmlFor="stock"
-                  className="absolute left-3 -top-2.5 text-sm text-muted dark:text-dark-muted bg-background dark:bg-dark-background px-1 transition-all peer-placeholder-shown:top-3 peer-placeholder-shown:text-base peer-focus:-top-2.5 peer-focus:text-sm"
-                >
-                  {usesStock({ category: form.category }) ? 'Stock' : 'Cuántos tienes por día (0 = sin límite)'}
-                </label>
               </div>
-              <div className="relative">
+              <div>
+                <label htmlFor="category" className="label">Categoría</label>
                 <select
                   id="category"
                   value={form.category}
                   onChange={(e) => setForm({ ...form, category: e.target.value })}
-                  className="w-full p-3 border border-secondary dark:border-dark-secondary rounded-lg bg-background dark:bg-dark-background text-foreground dark:text-dark-foreground focus:ring-2 focus:ring-primary dark:focus:ring-dark-primary"
+                  className="input"
                   required
                 >
                   {categories.map((category) => (
@@ -490,30 +504,24 @@ function AdminDashboard() {
                     </option>
                   ))}
                 </select>
-                <label
-                  htmlFor="category"
-                  className="absolute left-3 -top-2.5 text-sm text-muted dark:text-dark-muted bg-background dark:bg-dark-background px-1"
-                >
-                  Categoría
-                </label>
               </div>
               <label className="flex items-center gap-2">
                 <input
                   type="checkbox"
                   checked={form.isVegetarian}
                   onChange={(e) => setForm({ ...form, isVegetarian: e.target.checked })}
-                  className="h-5 w-5 text-primary focus:ring-primary dark:text-dark-primary dark:focus:ring-dark-primary"
+                  className="h-5 w-5"
                 />
-                <span className="text-muted dark:text-dark-muted">Opción Vegetariana</span>
+                <span>Opción vegetariana</span>
               </label>
               <label className="flex items-center gap-2">
                 <input
                   type="checkbox"
                   checked={form.isCombo}
                   onChange={(e) => setForm({ ...form, isCombo: e.target.checked })}
-                  className="h-5 w-5 text-primary focus:ring-primary dark:text-dark-primary dark:focus:ring-dark-primary"
+                  className="h-5 w-5"
                 />
-                <span className="text-muted dark:text-dark-muted">Combo para Eventos</span>
+                <span>Combo para eventos</span>
               </label>
               {TABLEWARE_OR_RENTAL.includes(form.category) && (
                 <label className="flex items-center gap-2 col-span-full">
@@ -521,106 +529,66 @@ function AdminDashboard() {
                     type="checkbox"
                     checked={form.returnable}
                     onChange={(e) => setForm({ ...form, returnable: e.target.checked })}
-                    className="h-5 w-5 text-primary focus:ring-primary dark:text-dark-primary dark:focus:ring-dark-primary"
+                    className="h-5 w-5"
                   />
-                  <span className="text-muted dark:text-dark-muted">Se retira después del evento (vajilla o manteles propios)</span>
+                  <span>Se retira después del evento (vajilla o manteles propios)</span>
                 </label>
               )}
-              <div className="relative col-span-full">
-                <input
-                  type="file"
-                  id="image"
-                  accept="image/*"
-                  onChange={handleImageChange}
-                  className="w-full p-3 border border-secondary dark:border-dark-secondary rounded-lg bg-background dark:bg-dark-background text-foreground dark:text-dark-foreground"
-                />
-                <label
-                  htmlFor="image"
-                  className="absolute left-3 -top-2.5 text-sm text-muted dark:text-dark-muted bg-background dark:bg-dark-background px-1"
-                >
-                  Imagen del producto
-                </label>
-                {uploading && (
-                  <div className="absolute inset-0 flex items-center justify-center bg-background dark:bg-dark-background bg-opacity-75 rounded-lg">
-                    <div className="animate-spin rounded-full h-6 w-6 border-t-2 border-primary dark:border-dark-primary"></div>
-                  </div>
+              <div className="col-span-full flex flex-wrap items-center gap-4">
+                {form.imageUrl && (
+                  <ProductImage src={form.imageUrl} alt="Vista previa" className="w-24 h-24 object-cover rounded-lg" />
                 )}
+                <div>
+                  <span className="label">Foto del producto</span>
+                  <label htmlFor="image" className="btn-secondary cursor-pointer">
+                    <ImagePlus className="w-4 h-4" aria-hidden="true" />
+                    {form.imageUrl || imageFile ? 'Cambiar foto' : 'Subir foto'}
+                  </label>
+                  <input type="file" id="image" accept="image/*" onChange={handleImageChange} className="sr-only" />
+                  <p className="text-xs text-muted mt-1">
+                    {imageFile ? imageFile.name : 'JPG o PNG. Una foto real del plato vende mucho más.'}
+                  </p>
+                </div>
               </div>
-              {form.imageUrl && (
-                <ProductImage
-                  src={form.imageUrl}
-                  alt="Vista previa"
-                  className="w-32 h-32 object-cover rounded-lg mt-2 col-span-full"
-                />
-              )}
-              <div className="flex gap-4 col-span-full">
+              <div className="flex gap-3 col-span-full">
                 <button
                   type="submit"
-                  className={`flex-1 p-3 rounded-lg text-foreground dark:text-dark-foreground font-medium transition-all duration-300 shadow-md ${
-                    uploading
-                      ? 'bg-gray-400 cursor-not-allowed'
-                      : 'bg-primary hover:bg-primary/90 dark:bg-dark-primary dark:hover:bg-dark-primary/90'
-                  }`}
+                  className="btn-primary flex-1"
                   disabled={uploading}
                   aria-label={editingId ? 'Actualizar producto' : 'Crear producto'}
                 >
-                  {uploading ? 'Subiendo...' : editingId ? 'Actualizar Producto' : 'Crear Producto'}
+                  {uploading ? 'Subiendo…' : editingId ? 'Actualizar producto' : 'Crear producto'}
                 </button>
                 {editingId && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setForm({
-                        name: '',
-                        price: '',
-                        description: '',
-                        stock: '',
-                        imageUrl: '',
-                        category: 'Breakfast',
-                        isVegetarian: false,
-                        isCombo: false,
-                        returnable: false,
-                      });
-                      setEditingId(null);
-                      setImageFile(null);
-                    }}
-                    className="flex-1 p-3 rounded-lg bg-secondary text-foreground dark:bg-dark-secondary dark:text-dark-foreground hover:bg-secondary/90 dark:hover:bg-dark-secondary/90 transition-all duration-300 shadow-md"
-                    aria-label="Cancelar edición"
-                  >
+                  <button type="button" onClick={resetForm} className="btn-secondary flex-1" aria-label="Cancelar edición">
                     Cancelar
                   </button>
                 )}
               </div>
             </form>
-          </div>
+          </section>
 
-          <h2 className="text-2xl font-headline font-bold mb-6">Productos</h2>
+          <h2 className="title-section mb-6">Productos</h2>
           {products.length === 0 ? (
             <div className="flex flex-col items-center justify-center text-center py-12 animate-fade-in">
-              <ShoppingCart className="w-16 h-16 text-muted dark:text-dark-muted mb-4" />
-              <p className="text-lg font-semibold text-foreground dark:text-dark-foreground">
-                No hay productos
-              </p>
-              <p className="text-muted dark:text-dark-muted">
-                Agrega productos desde el formulario de arriba.
-              </p>
+              <ShoppingCart className="w-16 h-16 text-muted mb-4" aria-hidden="true" />
+              <p className="title-card">No hay productos</p>
+              <p className="text-muted">Agrega productos desde el formulario de arriba.</p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 animate-fade-in">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 animate-fade-in">
               {products.map((product) => (
-                <div
-                  key={product.id}
-                  className="bg-background dark:bg-dark-background rounded-lg shadow-md p-6 hover:shadow-lg transition-shadow duration-300"
-                >
+                <article key={product.id} className="card p-4 flex flex-col hover:shadow-card-hover transition-shadow">
                   <ProductImage
                     src={product.imageUrl}
                     alt={product.name}
                     fallback={illustrationFor(product.category)}
-                    className="w-full h-48 object-cover rounded-lg mb-4"
+                    className="w-full h-40 object-cover rounded-lg mb-3"
                   />
-                  <h3 className="text-xl font-headline font-semibold mb-2">{product.name}</h3>
-                  <p className="text-muted dark:text-dark-muted">{formatPrice(product.price)}</p>
-                  <p className="text-muted dark:text-dark-muted">
+                  <p className="eyebrow">{categoryLabel(product.category)}</p>
+                  <h3 className="title-card">{product.name}</h3>
+                  <p className="price">{formatPrice(product.price)}</p>
+                  <p className="text-sm text-muted mt-1">
                     {usesStock(product)
                       ? `Stock: ${product.stock}`
                       : product.stock > 0
@@ -628,34 +596,37 @@ function AdminDashboard() {
                         : 'Sin límite por día'}
                     {product.returnable && ' · se retira después del evento'}
                   </p>
-                  <p className="text-muted dark:text-dark-muted">Categoría: {categoryLabel(product.category)}</p>
-                  {product.isVegetarian && (
-                    <p className="text-green-600 dark:text-green-400 flex items-center gap-1">
-                      <Check className="w-4 h-4" /> Vegetariano
-                    </p>
+                  {(product.isVegetarian || product.isCombo) && (
+                    <div className="flex flex-wrap gap-2 mt-2">
+                      {product.isVegetarian && (
+                        <span className="badge bg-success-soft text-success">
+                          <Check className="w-3 h-3" aria-hidden="true" /> Vegetariano
+                        </span>
+                      )}
+                      {product.isCombo && (
+                        <span className="badge bg-primary-soft text-primary-ink">
+                          <Check className="w-3 h-3" aria-hidden="true" /> Combo para eventos
+                        </span>
+                      )}
+                    </div>
                   )}
-                  {product.isCombo && (
-                    <p className="text-primary dark:text-dark-primary flex items-center gap-1">
-                      <Check className="w-4 h-4" /> Combo para Eventos
-                    </p>
-                  )}
-                  <div className="mt-4 flex gap-4">
+                  <div className="mt-auto pt-4 flex gap-2">
                     <button
                       onClick={() => handleEdit(product)}
-                      className="flex-1 bg-primary text-foreground dark:bg-dark-primary dark:text-dark-foreground px-4 py-2 rounded-lg hover:bg-primary/90 dark:hover:bg-dark-primary/90 transition-all duration-300 shadow-md"
+                      className="btn-secondary flex-1"
                       aria-label={`Editar ${product.name}`}
                     >
                       Editar
                     </button>
                     <button
                       onClick={() => setShowDeleteConfirm(product.id)}
-                      className="flex-1 bg-red-500 text-foreground dark:bg-red-600 dark:text-dark-foreground px-4 py-2 rounded-lg hover:bg-red-600 dark:hover:bg-red-700 transition-all duration-300 shadow-md"
+                      className="btn-danger-ghost flex-1"
                       aria-label={`Eliminar ${product.name}`}
                     >
                       Eliminar
                     </button>
                   </div>
-                </div>
+                </article>
               ))}
             </div>
           )}
@@ -663,188 +634,143 @@ function AdminDashboard() {
       )}
 
       {activeTab === 'orders' && (
-        <div className="animate-fade-in">
-          <h2 className="text-2xl font-headline font-bold mb-6">Pedidos</h2>
-          <div className="mb-8 bg-background dark:bg-dark-background rounded-lg shadow-lg p-6">
-            <div className="flex items-center gap-2 mb-4">
-              <CalendarIcon className="w-6 h-6 text-primary dark:text-dark-primary" />
-              <h3 className="text-lg font-headline font-semibold">Filtrar por Fecha</h3>
+        <div className="animate-fade-in space-y-6">
+          <h2 className="title-section">Pedidos</h2>
+          <div className="panel flex flex-col md:flex-row gap-6 md:items-start">
+            <div>
+              <div className="flex items-center gap-2 mb-3">
+                <CalendarIcon className="w-5 h-5 text-primary-ink" aria-hidden="true" />
+                <h3 className="title-card">Filtrar por fecha</h3>
+              </div>
+              <Calendar locale="es-CL" onChange={setSelectedDate} value={selectedDate} className="admin-calendar" />
             </div>
-            <Calendar
-              locale="es-CL"
-              onChange={setSelectedDate}
-              value={selectedDate}
-              className="rounded-lg shadow-md bg-background dark:bg-dark-background text-foreground dark:text-dark-foreground border-none"
-            />
-            <button
-              onClick={() => setSelectedDate(null)}
-              className="mt-4 px-6 py-3 bg-primary text-foreground dark:bg-dark-primary dark:text-dark-foreground rounded-lg hover:bg-primary/90 dark:hover:bg-dark-primary/90 transition-all duration-300 shadow-md"
-              aria-label="Mostrar todos los pedidos"
-            >
-              Mostrar Todos los Pedidos
-            </button>
+            <div className="space-y-3">
+              <p className="text-muted text-sm">
+                {selectedDate
+                  ? `Mostrando pedidos del ${formatDate(selectedDate)}.`
+                  : 'Mostrando todos los pedidos. Toca un día para ver solo esos.'}
+              </p>
+              {selectedDate && (
+                <button onClick={() => setSelectedDate(null)} className="btn-secondary" aria-label="Mostrar todos los pedidos">
+                  Mostrar todos los pedidos
+                </button>
+              )}
+            </div>
           </div>
           {filteredOrders.length === 0 ? (
             <div className="flex flex-col items-center justify-center text-center py-12">
-              <ShoppingCart className="w-16 h-16 text-muted dark:text-dark-muted mb-4" />
-              <p className="text-lg font-semibold text-foreground dark:text-dark-foreground">
-                No hay pedidos
-              </p>
-              <p className="text-muted dark:text-dark-muted">
-                {selectedDate
-                  ? 'No hay pedidos para esta fecha.'
-                  : 'No hay pedidos registrados.'}
+              <ShoppingCart className="w-16 h-16 text-muted mb-4" aria-hidden="true" />
+              <p className="title-card">No hay pedidos</p>
+              <p className="text-muted">
+                {selectedDate ? 'No hay pedidos para esta fecha.' : 'No hay pedidos registrados.'}
               </p>
             </div>
           ) : (
             <div className="space-y-6">
-              <div className="bg-background dark:bg-dark-background rounded-lg shadow-lg p-6 overflow-x-auto">
-                <table className="w-full border-collapse">
+              <div className="card p-2 overflow-x-auto hidden md:block">
+                <table className="w-full border-collapse text-sm">
                   <thead>
-                    <tr className="bg-secondary dark:bg-dark-secondary">
-                      <th className="p-3 text-left text-muted dark:text-dark-muted font-medium">Pedido #</th>
-                      <th className="p-3 text-left text-muted dark:text-dark-muted font-medium">Cliente</th>
-                      <th className="p-3 text-left text-muted dark:text-dark-muted font-medium">Email</th>
-                      <th className="p-3 text-left text-muted dark:text-dark-muted font-medium">Fecha</th>
-                      <th className="p-3 text-left text-muted dark:text-dark-muted font-medium">Hora</th>
-                      <th className="p-3 text-left text-muted dark:text-dark-muted font-medium">Dirección</th>
-                      <th className="p-3 text-left text-muted dark:text-dark-muted font-medium">Menú</th>
-                      <th className="p-3 text-left text-muted dark:text-dark-muted font-medium">Personas</th>
-                      <th className="p-3 text-left text-muted dark:text-dark-muted font-medium">Total</th>
-                      <th className="p-3 text-left text-muted dark:text-dark-muted font-medium">Pago</th>
-                      <th className="p-3 text-left text-muted dark:text-dark-muted font-medium">Estado</th>
-                      <th className="p-3 text-left text-muted dark:text-dark-muted font-medium">Acciones</th>
+                    <tr className="border-b border-line">
+                      {['Pedido #', 'Cliente', 'Fecha', 'Hora', 'Menú', 'Personas', 'Total', 'Pago', 'Estado', 'Acciones'].map((h) => (
+                        <th key={h} className="p-3 text-left eyebrow">{h}</th>
+                      ))}
                     </tr>
                   </thead>
                   <tbody>
                     {filteredOrders.map((order) => (
-                      <tr
-                        key={order.id}
-                        className="border-b border-secondary dark:border-dark-secondary hover:bg-secondary/50 dark:hover:bg-dark-secondary/50 transition-colors"
-                      >
-                        <td className="p-3 font-mono text-sm" title={order.id}>{orderCode(order.id)}</td>
-                        <td className="p-3">{order.userName || 'Sin nombre'}</td>
-                        <td className="p-3">{order.userEmail || 'Sin email'}</td>
-                        <td className="p-3">{formatDate(order.eventDate)}</td>
+                      <tr key={order.id} className="border-b border-line/60 last:border-0 hover:bg-secondary/40 transition-colors align-top">
+                        <td className="p-3 font-mono" title={order.id}>{orderCode(order.id)}</td>
+                        <td className="p-3">
+                          {order.userName || 'Sin nombre'}
+                          <span className="block text-xs text-muted">{order.userEmail || 'Sin email'}</span>
+                        </td>
+                        <td className="p-3 whitespace-nowrap">{formatDate(order.eventDate)}</td>
                         <td className="p-3">{order.deliveryTime || 'Sin hora'}</td>
-                        <td className="p-3">{order.address || 'Sin dirección'}</td>
                         <td className="p-3">{order.menuName || '—'}</td>
-                        <td className="p-3">{order.peopleCount || 'N/A'}</td>
-                        <td className="p-3">{formatPrice(order.total)}</td>
-                        <td className="p-3 text-sm">
+                        <td className="p-3 tabular-nums">{order.peopleCount || 'N/A'}</td>
+                        <td className="p-3 price">{formatPrice(order.total)}</td>
+                        <td className="p-3">
                           {paymentSummary(order).label}
                           {order.transferReportedAt && (
-                            <span className="block mt-1 text-xs font-semibold text-blue-700">Transferencia informada</span>
+                            <span className="block mt-1 text-xs font-semibold text-info">Transferencia informada</span>
                           )}
                         </td>
                         <td className="p-3">
-                          <span
-                            className={`px-2 py-1 text-xs font-medium text-white rounded-full ${getStatusColor(
-                              order.status
-                            )}`}
-                          >
-                            {getStatusText(order.status)}
-                          </span>
+                          <span className={`badge ${getStatusColor(order.status)}`}>{getStatusText(order.status)}</span>
                         </td>
                         <td className="p-3">
-                          <select
-                            value={order.status || 'Pending'}
-                            onChange={(e) => handleUpdateStatus(order.id, e.target.value)}
-                            disabled={order.status === 'Cancelled'}
-                            title={order.status === 'Cancelled' ? 'Un pedido cancelado no se puede reabrir' : undefined}
-                            className="p-2 border border-secondary dark:border-dark-secondary rounded-lg bg-background dark:bg-dark-background text-foreground dark:text-dark-foreground focus:ring-2 focus:ring-primary dark:focus:ring-dark-primary"
-                            aria-label={`Actualizar estado del pedido ${orderCode(order.id)}`}
-                          >
-                            {statuses.map((status) => (
-                              <option key={status} value={status}>
-                                {getStatusText(status)}
-                              </option>
-                            ))}
-                          </select>
+                          <StatusSelect order={order} statuses={statuses} onChange={handleUpdateStatus} />
                         </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
-              {filteredOrders.map((order) => (
-                <div
-                  key={order.id}
-                  className="bg-background dark:bg-dark-background rounded-lg shadow-md p-6"
-                >
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                    <div>
-                      <h3 className="text-lg font-headline font-semibold mb-2">
-                        Pedido {orderCode(order.id)}
-                      </h3>
-                      <p className="text-muted dark:text-dark-muted">
-                        <span className="font-medium">Cliente:</span> {order.userName || 'Sin nombre'}
-                      </p>
-                      <p className="text-muted dark:text-dark-muted">
-                        <span className="font-medium">Email:</span> {order.userEmail || 'Sin email'}
-                      </p>
-                      <p className="text-muted dark:text-dark-muted">
-                        <span className="font-medium">Fecha:</span> {formatDate(order.eventDate)}
-                      </p>
-                      <p className="text-muted dark:text-dark-muted">
-                        <span className="font-medium">Hora de entrega:</span> {order.deliveryTime || 'Sin hora'}
-                      </p>
-                      <p className="text-muted dark:text-dark-muted">
-                        <span className="font-medium">Dirección:</span> {order.address || 'Sin dirección'}
-                      </p>
-                      <p className="text-muted dark:text-dark-muted">
-                        <span className="font-medium">Personas:</span> {order.peopleCount || 'No especificado'}
-                      </p>
-                      <p className="text-muted dark:text-dark-muted">
-                        <span className="font-medium">Estado:</span>{' '}
-                        <span className={`inline-block px-2 py-1 text-xs font-medium text-white rounded-full ${getStatusColor(order.status)}`}>
-                          {getStatusText(order.status)}
-                        </span>
-                      </p>
-                      <p className="font-semibold mt-2">
-                        Total: {formatPrice(order.total)}
-                      </p>
+              <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+                {filteredOrders.map((order) => (
+                  <article key={order.id} className="card p-4 sm:p-6 space-y-4">
+                    <header className="flex flex-wrap items-start justify-between gap-2">
+                      <div>
+                        <h3 className="title-card">Pedido {orderCode(order.id)}</h3>
+                        <p className="text-sm text-muted">
+                          {formatDate(order.eventDate)} · {order.deliveryTime || 'Sin hora'}
+                        </p>
+                      </div>
+                      <span className={`badge ${getStatusColor(order.status)}`}>{getStatusText(order.status)}</span>
+                    </header>
+                    <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
+                      <dt className="text-muted">Cliente</dt>
+                      <dd>{order.userName || 'Sin nombre'}</dd>
+                      <dt className="text-muted">Email</dt>
+                      <dd className="break-all">{order.userEmail || 'Sin email'}</dd>
+                      <dt className="text-muted">Dirección</dt>
+                      <dd>{order.address || 'Sin dirección'}</dd>
+                      <dt className="text-muted">Personas</dt>
+                      <dd>{order.peopleCount || 'No especificado'}</dd>
+                      <dt className="text-muted">Total</dt>
+                      <dd className="price">{formatPrice(order.total)}</dd>
+                    </dl>
+                    <div className="md:hidden">
+                      <StatusSelect order={order} statuses={statuses} onChange={handleUpdateStatus} />
                     </div>
-                    <div className="space-y-4">
-                      {order.menuName ? (
-                        <div>
-                          <p className="text-xs uppercase tracking-wide text-muted">{serviceLabel(order.serviceType)}</p>
-                          <p className="font-semibold">
-                            {order.menuName}
-                            {order.pricePerPerson ? <span className="font-normal text-muted"> · {formatPrice(order.pricePerPerson)} por persona</span> : null}
-                          </p>
-                          <MenuItemsList items={order.items || []} className="mt-1" />
-                        </div>
-                      ) : (
-                        <ul className="space-y-2">
-                          {(order.items || []).map((item, index) => (
-                            <li key={index} className="flex items-center gap-2">
-                              <ProductImage src={item.imageUrl} size="48x48" alt={item.name || 'Producto'} className="w-10 h-10 rounded-lg object-cover" />
-                              <span className="text-sm">
-                                {item.name} · {formatPrice(item.price)} x {item.quantity}
-                              </span>
+                    {order.menuName ? (
+                      <div>
+                        <p className="eyebrow">{serviceLabel(order.serviceType)}</p>
+                        <p className="font-semibold">
+                          {order.menuName}
+                          {order.pricePerPerson ? <span className="font-normal text-muted"> · {formatPrice(order.pricePerPerson)} por persona</span> : null}
+                        </p>
+                        <MenuItemsList items={order.items || []} className="mt-1" />
+                      </div>
+                    ) : (
+                      <ul className="space-y-2">
+                        {(order.items || []).map((item, index) => (
+                          <li key={index} className="flex items-center gap-2">
+                            <ProductImage src={item.imageUrl} size="48x48" alt={item.name || 'Producto'} className="w-10 h-10 rounded-lg object-cover" />
+                            <span className="text-sm">
+                              {item.name} · {formatPrice(item.price)} x {item.quantity}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    {order.menuName && <ServingLine order={order} forAdmin />}
+                    {order.extras?.length > 0 && (
+                      <div>
+                        <p className="font-semibold text-sm">Extras</p>
+                        <ul className="text-sm space-y-0.5">
+                          {order.extras.map((e) => (
+                            <li key={e.productId}>
+                              {e.quantity} × {e.name} · {formatPrice(e.price * e.quantity)}
                             </li>
                           ))}
                         </ul>
-                      )}
-                      {order.menuName && <ServingLine order={order} forAdmin />}
-                      {order.extras?.length > 0 && (
-                        <div>
-                          <p className="font-semibold text-sm">Extras</p>
-                          <ul className="text-sm space-y-0.5">
-                            {order.extras.map((e) => (
-                              <li key={e.productId}>
-                                {e.quantity} × {e.name} · {formatPrice(e.price * e.quantity)}
-                              </li>
-                            ))}
-                          </ul>
-                        </div>
-                      )}
-                      <PaymentControls order={order} onSave={handleSavePayment} />
-                    </div>
-                  </div>
-                </div>
-              ))}
+                      </div>
+                    )}
+                    <PaymentControls order={order} onSave={handleSavePayment} />
+                  </article>
+                ))}
+              </div>
             </div>
           )}
         </div>
@@ -872,23 +798,23 @@ function AdminDashboard() {
       {activeTab === 'costs' && <CostsAdmin products={products} />}
 
       {showDeleteConfirm && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-          <div className="bg-background dark:bg-dark-background rounded-lg p-6 max-w-md w-full shadow-xl">
-            <h3 className="text-lg font-headline font-bold mb-4">Confirmar Eliminación</h3>
-            <p className="text-muted dark:text-dark-muted mb-6">
-              ¿Estás seguro de que deseas eliminar este producto? Esta acción no se puede deshacer.
+        <div className="fixed inset-0 bg-foreground/50 flex items-center justify-center z-50 p-4" role="dialog" aria-modal="true">
+          <div className="card p-6 max-w-md w-full shadow-xl">
+            <h3 className="title-card mb-3">¿Eliminar este producto?</h3>
+            <p className="text-muted mb-6">
+              Se borra del catálogo y no se puede deshacer. Los pedidos antiguos no cambian.
             </p>
             <div className="flex gap-4">
               <button
                 onClick={() => handleDelete(showDeleteConfirm)}
-                className="flex-1 bg-red-500 text-foreground dark:bg-red-600 dark:text-dark-foreground px-4 py-2 rounded-lg hover:bg-red-600 dark:hover:bg-red-700 transition-all duration-300 shadow-md"
+                className="btn-danger flex-1"
                 aria-label="Confirmar eliminación"
               >
                 Eliminar
               </button>
               <button
                 onClick={() => setShowDeleteConfirm(null)}
-                className="flex-1 bg-secondary text-foreground dark:bg-dark-secondary dark:text-dark-foreground px-4 py-2 rounded-lg hover:bg-secondary/90 dark:hover:bg-dark-secondary/90 transition-all duration-300 shadow-md"
+                className="btn-secondary flex-1"
                 aria-label="Cancelar eliminación"
               >
                 Cancelar

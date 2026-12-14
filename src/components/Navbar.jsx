@@ -10,8 +10,8 @@ import { cartCount as readCartCount } from '../utils/cart';
 export const openCartEvent = () => window.dispatchEvent(new Event('openCart'));
 
 const linkClass = ({ isActive }) =>
-  `text-base font-medium transition-colors duration-200 hover:text-primary ${
-    isActive ? 'text-primary underline underline-offset-8 decoration-2' : 'text-foreground'
+`text-base font-medium transition-colors duration-200 hover:text-primary-ink ${
+    isActive ? 'text-primary-ink underline underline-offset-8 decoration-2' : 'text-foreground'
   }`;
 
 function Navbar() {
@@ -70,23 +70,23 @@ function Navbar() {
         { to: '/contact', label: 'Contacto' },
       ]
     : user.role === 'admin'
-      ? [{ to: '/admin', label: 'Panel de Administración' }]
+      ? [{ to: '/admin', label: 'Panel de administración' }]
       : [
           { to: '/', label: 'Inicio', end: true },
           { to: '/products', label: 'Menús' },
           { to: '/arma-tu-menu', label: 'Arma tu menú' },
-          { to: '/orders', label: 'Mis Pedidos' },
+          { to: '/orders', label: 'Mis pedidos' },
         ];
 
   const cartButton = isClient && (
     <button
       onClick={openCart}
-      className="relative p-2 text-foreground hover:text-primary transition-colors duration-200"
+      className="relative p-2 text-foreground hover:text-primary-ink transition-colors duration-200"
       aria-label={cartCount ? 'Abrir tu pedido (1 menú elegido)' : 'Abrir tu pedido'}
     >
       <ShoppingCart className="w-6 h-6" />
       {cartCount > 0 && (
-        <span className="absolute -top-0.5 -right-1 min-w-5 h-5 px-1 bg-primary text-white text-xs font-bold rounded-full flex items-center justify-center">
+        <span className="absolute -top-0.5 -right-1 min-w-5 h-5 px-1 bg-primary-ink text-white text-xs font-bold rounded-full flex items-center justify-center">
           {cartCount > 99 ? '99+' : cartCount}
         </span>
       )}
@@ -96,20 +96,20 @@ function Navbar() {
   const accountActions = user ? (
     <button
       onClick={handleLogout}
-      className="flex items-center gap-1.5 text-base font-medium text-muted hover:text-red-600 transition-colors duration-200"
+      className="flex items-center gap-1.5 text-base font-medium text-muted hover:text-danger transition-colors duration-200"
       aria-label="Cerrar sesión"
     >
       <LogOut className="w-4 h-4" />
-      Cerrar Sesión
+      Cerrar sesión
     </button>
   ) : (
     <>
       <NavLink to="/login" className={linkClass} aria-label="Iniciar sesión">
-        Iniciar Sesión
+        Iniciar sesión
       </NavLink>
       <Link
         to="/signup"
-        className="px-4 py-2 rounded-lg bg-primary text-foreground font-medium hover:bg-primary/90 transition-colors"
+        className="btn-primary"
         aria-label="Registrarse"
       >
         Registrarse
@@ -119,11 +119,11 @@ function Navbar() {
 
   return (
     <>
-      <nav className="bg-background/95 backdrop-blur text-foreground px-4 py-3 border-b border-secondary shadow-sm sticky top-0 z-40 print:hidden">
+      <nav className="bg-background/95 backdrop-blur text-foreground px-4 py-3 border-b border-line shadow-sm sticky top-0 z-40 print:hidden">
         <div className="container mx-auto flex justify-between items-center gap-4">
           <Link
             to={user?.role === 'admin' ? '/admin' : '/'}
-            className="text-2xl font-bold font-headline text-primary"
+            className="text-2xl font-bold font-headline text-primary-ink"
             aria-label="Ir a la página principal"
           >
             Catering Apps
@@ -156,7 +156,7 @@ function Navbar() {
         </div>
 
         {isMenuOpen && (
-          <div id="mobile-menu" className="md:hidden mt-3 border-t border-secondary animate-slide-in">
+          <div id="mobile-menu" className="md:hidden mt-3 border-t border-line animate-slide-in">
             <div className="flex flex-col items-center gap-5 py-6">
               {links.map((l) => (
                 <NavLink key={l.to} to={l.to} end={l.end} className={linkClass}>

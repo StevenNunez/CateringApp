@@ -10,8 +10,8 @@ function PrivateRoute({ adminOnly = false }) {
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center min-h-screen bg-background dark:bg-dark-background">
-        <div className="text-center text-muted dark:text-dark-muted animate-pulse">
+      <div className="flex items-center justify-center min-h-screen bg-background">
+        <div className="text-center text-muted animate-pulse">
           <ShoppingCart className="w-12 h-12 mx-auto mb-4" />
           <p className="text-lg font-semibold">Verificando autenticación...</p>
         </div>

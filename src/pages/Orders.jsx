@@ -15,10 +15,10 @@ import { serviceLabel, paymentSummary, DEPOSIT_PERCENT } from '../shared/pricing
 import ServingLine from '../components/ServingLine';
 
 const PAYMENT_STYLE = {
-  paid: 'bg-green-50 border-green-200 text-green-800',
-  deposit: 'bg-blue-50 border-blue-200 text-blue-800',
-  partial: 'bg-amber-50 border-amber-200 text-amber-800',
-  unpaid: 'bg-amber-50 border-amber-200 text-amber-800',
+  paid: 'bg-success-soft border-success/30 text-success',
+  deposit: 'bg-info-soft border-info/30 text-info',
+  partial: 'bg-warning-soft border-warning/30 text-warning',
+  unpaid: 'bg-warning-soft border-warning/30 text-warning',
 };
 
 /** Estado de pago de un pedido: abono, saldo o pagado. */
@@ -133,21 +133,21 @@ function Orders() {
 
   if (authLoading) {
     return (
-      <div className="flex items-center justify-center min-h-screen bg-background dark:bg-dark-background">
-        <div className="text-center text-muted dark:text-dark-muted animate-pulse">
+      <div className="flex items-center justify-center min-h-[60vh]">
+        <div className="text-center text-muted animate-pulse">
           <ShoppingBag className="w-12 h-12 mx-auto mb-4" />
-          <p className="text-lg font-semibold">Verificando autenticación...</p>
+          <p className="text-lg font-semibold">Cargando tu cuenta…</p>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="container mx-auto px-4 py-16 font-sans bg-background text-foreground dark:bg-dark-background dark:text-dark-foreground">
-      <h2 className="text-4xl font-headline font-bold text-center mb-12">Mis Pedidos</h2>
+    <div className="container mx-auto max-w-6xl px-4 py-10 sm:py-14">
+      <h1 className="title-page text-center mb-8 sm:mb-10">Mis pedidos</h1>
       {error && (
         <div
-          className="mb-8 p-4 bg-red-100 dark:bg-red-900/50 text-red-500 dark:text-red-400 rounded-lg text-center animate-fade-in"
+          className="notice-danger mb-8 text-center animate-fade-in"
           role="alert"
           aria-live="assertive"
         >
@@ -155,21 +155,21 @@ function Orders() {
         </div>
       )}
       {loading ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           {Array.from({ length: 3 }).map((_, index) => (
             <div
               key={index}
-              className="bg-background dark:bg-dark-background rounded-lg shadow-md p-6 animate-pulse"
+              className="card p-6 animate-pulse"
             >
-              <div className="h-6 w-1/3 bg-secondary dark:bg-dark-secondary rounded mb-4"></div>
-              <div className="h-4 w-2/3 bg-secondary dark:bg-dark-secondary rounded mb-2"></div>
-              <div className="h-4 w-1/2 bg-secondary dark:bg-dark-secondary rounded mb-2"></div>
-              <div className="h-4 w-3/4 bg-secondary dark:bg-dark-secondary rounded mb-6"></div>
+              <div className="h-6 w-1/3 bg-secondary rounded mb-4"></div>
+              <div className="h-4 w-2/3 bg-secondary rounded mb-2"></div>
+              <div className="h-4 w-1/2 bg-secondary rounded mb-2"></div>
+              <div className="h-4 w-3/4 bg-secondary rounded mb-6"></div>
               <div className="flex items-center gap-2">
-                <div className="w-12 h-12 bg-secondary dark:bg-dark-secondary rounded-lg"></div>
+                <div className="w-12 h-12 bg-secondary rounded-lg"></div>
                 <div className="flex-1">
-                  <div className="h-4 w-1/2 bg-secondary dark:bg-dark-secondary rounded mb-1"></div>
-                  <div className="h-3 w-1/3 bg-secondary dark:bg-dark-secondary rounded"></div>
+                  <div className="h-4 w-1/2 bg-secondary rounded mb-1"></div>
+                  <div className="h-3 w-1/3 bg-secondary rounded"></div>
                 </div>
               </div>
             </div>
@@ -177,55 +177,55 @@ function Orders() {
         </div>
       ) : orders.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-16 text-center animate-fade-in">
-          <ShoppingBag className="w-16 h-16 text-muted dark:text-dark-muted mb-4" />
-          <p className="text-2xl font-headline font-semibold text-foreground dark:text-dark-foreground mb-2">
+          <ShoppingBag className="w-16 h-16 text-muted mb-4" />
+          <p className="title-section mb-2">
             No tienes pedidos
           </p>
-          <p className="text-muted dark:text-dark-muted mb-6">
+          <p className="text-muted mb-6">
             Elige un menú y haz tu primer pedido.
           </p>
           <Link
             to="/products"
-            className="px-6 py-3 bg-primary text-foreground dark:bg-dark-primary dark:text-dark-foreground rounded-lg hover:bg-primary/90 dark:hover:bg-dark-primary/90 transition-shadow duration-300 shadow-md"
+            className="btn-primary"
           >
             Ver menús
           </Link>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 animate-fade-in">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start animate-fade-in">
           {orders.map((order) => (
             <div
               key={order.id}
-              className="relative bg-background dark:bg-dark-background rounded-lg shadow-md p-6 hover:shadow-lg transition-shadow duration-300"
+              className="relative card p-5 sm:p-6"
               role="region"
               aria-label={`Pedido ${orderCode(order.id)}`}
             >
-              <h3 className="text-xl font-headline font-bold">Pedido {orderCode(order.id)}</h3>
+              <h2 className="title-card text-xl">Pedido {orderCode(order.id)}</h2>
               <p className="text-xs text-muted mb-4">Hecho el {formatLongDate(order.createdAt)}</p>
               <div className="mb-5">
                 <OrderProgress status={order.status} />
               </div>
               <div className="space-y-2 mb-6">
-                <p className="flex items-center gap-2 text-muted dark:text-dark-muted">
+                <p className="flex items-center gap-2 text-muted">
                   <Calendar className="w-5 h-5" />
                   <span className="first-letter:uppercase">{formatLongDate(order.eventDate)}</span>
                 </p>
-                <p className="flex items-center gap-2 text-muted dark:text-dark-muted">
+                <p className="flex items-center gap-2 text-muted">
                   <Clock className="w-5 h-5" />
                   Entrega a las {order.deliveryTime || '—'}
                 </p>
-                <p className="flex items-start gap-2 text-muted dark:text-dark-muted break-words">
+                <p className="flex items-start gap-2 text-muted break-words">
                   <MapPin className="w-5 h-5 shrink-0" />
                   {order.address || 'Sin dirección'}
                 </p>
-                <p className="flex items-center gap-2 text-muted dark:text-dark-muted">
+                <p className="flex items-center gap-2 text-muted">
                   <Users className="w-5 h-5" />
                   {order.peopleCount ? `${order.peopleCount} personas` : '—'}
                 </p>
               </div>
               {order.menuName ? (
                 <div className="mb-4">
-                  <p className="text-xs uppercase tracking-wide text-muted">{serviceLabel(order.serviceType)}</p>
+                  <p className="eyebrow">{serviceLabel(order.serviceType)}</p>
                   <p className="font-semibold">
                     {order.menuName}
                     {order.pricePerPerson ? (

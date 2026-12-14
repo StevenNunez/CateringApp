@@ -1,20 +1,135 @@
-
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
-body {
-  font-family: 'Inter', 'Arial', sans-serif;
-  margin: 0;
-  padding: 0;
-  background-color: theme('colors.background');
-  color: theme('colors.foreground');
+/*
+ * Sistema de diseño de CateringApp (ver docs/DESIGN.md).
+ * Colores en tailwind.config.js; aquí, tipografía y componentes comunes.
+ */
+
+@layer base {
+  body {
+    @apply bg-background text-foreground font-sans antialiased m-0 p-0;
+  }
+
+  /* Foco visible al navegar con teclado. */
+  :focus-visible {
+    outline: 2px solid theme('colors.primary.ink');
+    outline-offset: 2px;
+  }
+
+  /* Casillas con el color de la marca. */
+  input[type='checkbox'] {
+    appearance: none;
+    -webkit-appearance: none;
+    width: 1.25rem;
+    height: 1.25rem;
+    flex-shrink: 0;
+    border: 2px solid theme('colors.muted');
+    border-radius: 0.3rem;
+    background-color: theme('colors.surface');
+    cursor: pointer;
+    transition: background-color 0.15s, border-color 0.15s;
+  }
+  input[type='checkbox']:checked {
+    background-color: theme('colors.accent.ink');
+    border-color: theme('colors.accent.ink');
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 16 16' fill='white' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M12.207 5.793a1 1 0 0 1 0 1.414l-5 5a1 1 0 0 1-1.414 0l-2-2a1 1 0 0 1 1.414-1.414L6.5 10.086l4.293-4.293a1 1 0 0 1 1.414 0z'/%3E%3C/svg%3E");
+    background-size: contain;
+  }
+  input[type='radio'] {
+    accent-color: theme('colors.accent.ink');
+  }
 }
 
-/* Foco visible al navegar con teclado (antes no se notaba en botones y links). */
-:focus-visible {
-  outline: 2px solid theme('colors.primary');
-  outline-offset: 2px;
+@layer components {
+  /* ---------- tipografía ---------- */
+  .title-page {
+    @apply font-headline font-bold text-3xl sm:text-4xl leading-tight text-foreground;
+  }
+  .title-section {
+    @apply font-headline font-bold text-2xl leading-snug text-foreground;
+  }
+  .title-card {
+    @apply font-headline font-semibold text-lg leading-snug text-foreground;
+  }
+  .eyebrow {
+    @apply text-xs font-semibold uppercase tracking-wider text-muted;
+  }
+  .lead {
+    @apply text-base sm:text-lg text-muted leading-relaxed;
+  }
+  .price {
+    @apply font-semibold tabular-nums text-primary-ink;
+  }
+  .link {
+    @apply text-primary-ink underline underline-offset-2 hover:no-underline;
+  }
+
+  /* ---------- botones ---------- */
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 min-h-[2.75rem] font-semibold text-sm
+      transition-colors duration-150 disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+  .btn-primary {
+    @apply btn bg-primary text-foreground hover:bg-primary/85 shadow-sm;
+  }
+  .btn-secondary {
+    @apply btn bg-surface text-foreground border border-line hover:bg-secondary;
+  }
+  .btn-ghost {
+    @apply btn text-primary-ink hover:bg-primary-soft;
+  }
+  .btn-danger {
+    @apply btn bg-danger text-white hover:bg-danger/90;
+  }
+  .btn-danger-ghost {
+    @apply btn text-danger border border-danger/30 bg-transparent hover:bg-danger-soft;
+  }
+  /* Botón cuadrado de 44 px para íconos y − / + (área táctil mínima). */
+  .btn-icon {
+    @apply w-11 h-11 min-h-0 px-0 py-0 shrink-0;
+  }
+  .btn-sm {
+    @apply min-h-[2.25rem] px-3 py-1.5 text-sm;
+  }
+
+  /* ---------- superficies ---------- */
+  .card {
+    @apply bg-surface rounded-card shadow-card border border-line/60;
+  }
+  .panel {
+    @apply bg-surface rounded-card border border-line p-4 sm:p-6;
+  }
+
+  /* ---------- formularios ---------- */
+  .input {
+    @apply w-full rounded-lg border border-line bg-surface px-3 py-2 min-h-[2.75rem] text-foreground
+      placeholder:text-muted/70 focus:outline-none focus:ring-2 focus:ring-primary/60 focus:border-primary;
+  }
+  .label {
+    @apply block text-sm font-medium text-foreground mb-1;
+  }
+
+  /* ---------- chips y avisos ---------- */
+  .chip {
+    @apply inline-flex items-center gap-1 rounded-full px-3 py-1 text-sm font-medium bg-secondary text-foreground;
+  }
+  .chip-active {
+    @apply chip bg-primary text-foreground;
+  }
+  .badge {
+    @apply inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold;
+  }
+  .notice-warning {
+    @apply rounded-lg border border-warning/25 bg-warning-soft text-warning p-3;
+  }
+  .notice-danger {
+    @apply rounded-lg border border-danger/25 bg-danger-soft text-danger p-3;
+  }
+  .notice-success {
+    @apply rounded-lg border border-success/25 bg-success-soft text-success p-3;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -39,38 +154,66 @@ body {
   100% { opacity: 1; transform: translateY(0); }
 }
 
+/* Barra de pestañas que se desliza en el celular, sin barra de scroll visible. */
+.scrollbar-none { scrollbar-width: none; }
+.scrollbar-none::-webkit-scrollbar { display: none; }
 
-input[type="checkbox"] {
-  appearance: none;
-  -webkit-appearance: none;
-  -moz-appearance: none;
-  width: 1.25rem;
-  height: 1.25rem;
-  border: 2px solid theme('colors.gray.400');
-  border-radius: 0.25rem;
-  cursor: pointer;
-  transition: all 0.2s ease-in-out;
+/* ---------- avisos (react-toastify) con los colores de la marca ---------- */
+:root {
+  --toastify-color-success: theme('colors.success.DEFAULT');
+  --toastify-color-error: theme('colors.danger.DEFAULT');
+  --toastify-color-warning: theme('colors.warning.DEFAULT');
+  --toastify-color-info: theme('colors.info.DEFAULT');
+  --toastify-font-family: 'Inter', sans-serif;
 }
-
-input[type="checkbox"]:checked {
-  background-color: theme('colors.blue.600');
-  border-color: theme('colors.blue.600');
-  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 16 16' fill='white' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M12.207 5.793a1 1 0 0 1 0 1.414l-5 5a1 1 0 0 1-1.414 0l-2-2a1 1 0 0 1 1.414-1.414L6.5 10.086l4.293-4.293a1 1 0 0 1 1.414 0z'/%3E%3C/svg%3E");
-  background-size: contain;
-}
-
-input[type="checkbox"]:focus {
-  outline: none;
-  ring: 2px theme('colors.blue.500');
-  ring-offset: 2px;
-}
-
-
 .Toastify__toast {
-  border-radius: 0.5rem;
+  border-radius: 0.75rem;
   font-family: 'Inter', sans-serif;
 }
-
 .Toastify__toast-body {
   font-size: 0.875rem;
+}
+
+/* ---------- calendario del panel (react-calendar) ---------- */
+.admin-calendar.react-calendar {
+  border: 1px solid theme('colors.line');
+  border-radius: 0.75rem;
+  background: theme('colors.surface');
+  font-family: 'Inter', sans-serif;
+  padding: 0.5rem;
+}
+.admin-calendar .react-calendar__navigation button {
+  border-radius: 0.5rem;
+  color: theme('colors.foreground');
+}
+.admin-calendar .react-calendar__navigation button:enabled:hover,
+.admin-calendar .react-calendar__tile:enabled:hover {
+  background: theme('colors.secondary');
+}
+.admin-calendar .react-calendar__month-view__weekdays abbr {
+  text-decoration: none;
+  color: theme('colors.muted');
+  font-weight: 600;
+}
+.admin-calendar .react-calendar__tile {
+  border-radius: 0.5rem;
+  color: theme('colors.foreground');
+}
+.admin-calendar .react-calendar__month-view__days__day--weekend {
+  color: theme('colors.foreground');
+}
+.admin-calendar .react-calendar__month-view__days__day--neighboringMonth {
+  color: theme('colors.muted');
+  opacity: 0.6;
+}
+.admin-calendar .react-calendar__tile--now {
+  background: theme('colors.primary.soft');
+  font-weight: 700;
+}
+.admin-calendar .react-calendar__tile--active,
+.admin-calendar .react-calendar__tile--active:enabled:hover,
+.admin-calendar .react-calendar__tile--active:enabled:focus {
+  background: theme('colors.primary.DEFAULT');
+  color: theme('colors.foreground');
+  font-weight: 700;
 }

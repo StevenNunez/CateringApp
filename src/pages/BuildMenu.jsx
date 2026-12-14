@@ -82,11 +82,11 @@ export default function BuildMenu() {
   };
 
   return (
-    <div className="container mx-auto px-4 py-8 md:py-16 font-sans">
+    <div className="container mx-auto px-4 py-10 md:py-14">
       <div className="text-center max-w-2xl mx-auto mb-8">
-        <ChefHat className="w-10 h-10 mx-auto text-primary mb-2" aria-hidden="true" />
-        <h1 className="text-3xl md:text-4xl font-headline font-bold mb-3">Arma tu menú</h1>
-        <p className="text-muted">
+        <ChefHat className="w-10 h-10 mx-auto text-primary-ink mb-2" aria-hidden="true" />
+        <h1 className="title-page mb-3">Arma tu menú</h1>
+        <p className="lead">
           Elige el servicio y los platos que quieres, con las porciones por persona. Te mostramos el precio por persona al
           instante; después indicas cuántas personas son (desde {CUSTOM_MIN_PEOPLE}), la fecha y el lugar. Pagas el{' '}
           {DEPOSIT_PERCENT}% al reservar y el resto el día de la entrega.
@@ -94,23 +94,21 @@ export default function BuildMenu() {
       </div>
 
       {user?.role === 'admin' && (
-        <p className="max-w-2xl mx-auto mb-6 p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-sm text-center" role="status">
+        <p className="notice-warning max-w-2xl mx-auto mb-6 text-sm text-center" role="status">
           Estás como administrador: puedes ver esta página, pero los pedidos se hacen con una cuenta de cliente.
         </p>
       )}
 
-      <fieldset className="mb-8">
-        <legend className="block w-full text-center font-semibold mb-3">1. ¿Qué servicio es?</legend>
-        <div className="flex gap-2 md:gap-3 overflow-x-auto md:flex-wrap md:justify-center -mx-4 px-4 pb-1">
+      <fieldset className="mb-8 min-w-0">
+        <legend className="block w-full text-center title-card mb-3">1. ¿Qué servicio es?</legend>
+        <div className="flex gap-2 md:gap-3 overflow-x-auto md:flex-wrap md:justify-center -mx-4 px-4 pb-1 scrollbar-none">
           {SERVICE_TYPES.map((t) => (
             <button
               key={t}
               type="button"
               onClick={() => setServiceType(t)}
               aria-pressed={serviceType === t}
-              className={`shrink-0 px-5 py-2 rounded-full font-medium text-sm transition-colors ${
-                serviceType === t ? 'bg-primary shadow-md' : 'bg-secondary hover:bg-primary/80'
-              }`}
+              className={`shrink-0 min-h-[2.75rem] px-5 ${serviceType === t ? 'chip-active shadow-sm' : 'chip hover:bg-primary-soft'}`}
             >
               {serviceLabel(t)}
             </button>
@@ -120,13 +118,13 @@ export default function BuildMenu() {
 
       <div className="grid lg:grid-cols-[1fr_320px] gap-8 items-start">
         <section aria-label="Platos">
-          <h2 className="font-semibold mb-3">2. Elige los platos y las porciones por persona</h2>
+          <h2 className="title-card mb-3">2. Elige los platos y las porciones por persona</h2>
           {loading ? (
             <p className="text-muted animate-pulse">Cargando platos…</p>
           ) : (
             groups.map(([cat, list]) => (
               <div key={cat} className="mb-8">
-                <h3 className="text-xl font-headline font-bold mb-3">{categoryLabel(cat)}</h3>
+                <h3 className="title-card text-xl mb-3">{categoryLabel(cat)}</h3>
                 <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-4">
                   {list.map((p) => {
                     const q = items[p.id] || 0;
@@ -134,7 +132,7 @@ export default function BuildMenu() {
                       <article
                         key={p.id}
                         aria-label={`Plato ${p.name}`}
-                        className={`rounded-xl overflow-hidden shadow-md bg-background flex flex-col ${q ? 'ring-2 ring-primary' : ''}`}
+                        className={`card overflow-hidden flex flex-col ${q ? 'ring-2 ring-primary-ink' : ''}`}
                       >
                         <ProductImage
                           src={p.imageUrl}
@@ -146,25 +144,25 @@ export default function BuildMenu() {
                           <p className="font-semibold leading-tight">{p.name}</p>
                           <p className="text-sm text-muted line-clamp-2 mt-1">{p.description}</p>
                           <div className="mt-auto pt-3 flex items-center justify-between gap-2">
-                            <span className="text-sm font-semibold">{formatPrice(p.price)}</span>
-                            <div className="flex items-center gap-1.5">
+                            <span className="price text-sm">{formatPrice(p.price)}</span>
+                            <div className="flex items-center gap-1">
                               <button
                                 type="button"
                                 onClick={() => setPortions(p, q - 0.5)}
                                 disabled={q === 0}
-                                className="p-1.5 bg-secondary rounded-md hover:bg-primary disabled:opacity-40"
+                                className="btn-secondary btn-icon"
                                 aria-label={`Quitar media porción de ${p.name}`}
                               >
                                 <Minus className="w-4 h-4" />
                               </button>
-                              <span className="w-10 text-center text-sm font-medium tabular-nums" aria-live="polite">
+                              <span className="w-9 text-center text-sm font-medium tabular-nums" aria-live="polite">
                                 {q ? portionText(q) : '0'}
                               </span>
                               <button
                                 type="button"
                                 onClick={() => setPortions(p, q === 0 ? 1 : q + 0.5)}
                                 disabled={q >= MAX_PORTIONS}
-                                className="p-1.5 bg-secondary rounded-md hover:bg-primary disabled:opacity-40"
+                                className="btn-secondary btn-icon"
                                 aria-label={`Agregar ${q === 0 ? 'una porción' : 'media porción'} de ${p.name}`}
                               >
                                 <Plus className="w-4 h-4" />
@@ -181,9 +179,9 @@ export default function BuildMenu() {
           )}
         </section>
 
-        <aside className="lg:sticky lg:top-24 rounded-xl shadow-lg bg-background p-5 space-y-3" aria-label="Tu menú">
+        <aside className="card lg:sticky lg:top-24 p-5 space-y-3" aria-label="Tu menú">
           <ProductImage src={null} fallback={illustrationFor(serviceType)} alt={serviceLabel(serviceType)} className="w-full h-28 object-cover rounded-lg" />
-          <h2 className="text-lg font-headline font-bold">Tu menú · {serviceLabel(serviceType)}</h2>
+          <h2 className="title-card">Tu menú · {serviceLabel(serviceType)}</h2>
           {chosen.length === 0 ? (
             <p className="text-sm text-muted">Aún no eliges platos. Usa el botón + en cada plato.</p>
           ) : (
@@ -198,12 +196,12 @@ export default function BuildMenu() {
               ))}
             </ul>
           )}
-          <div className="flex items-end justify-between border-t border-secondary pt-3">
+          <div className="flex items-end justify-between border-t border-line pt-3">
             <span className="text-sm text-muted inline-flex items-center gap-1">
               <Users className="w-4 h-4" /> Desde {CUSTOM_MIN_PEOPLE} personas
             </span>
             <span className="text-right">
-              <span className="block text-2xl font-semibold text-primary">{formatPrice(perPerson)}</span>
+              <span className="block price text-2xl">{formatPrice(perPerson)}</span>
               <span className="text-xs text-muted">por persona</span>
             </span>
           </div>
@@ -212,13 +210,13 @@ export default function BuildMenu() {
               type="button"
               onClick={continueOrder}
               disabled={chosen.length === 0}
-              className="w-full px-4 py-3 rounded-lg bg-primary font-semibold shadow-md hover:bg-primary/90 disabled:opacity-50"
+              className="btn-primary w-full"
             >
               Continuar con mi pedido
             </button>
           )}
           <p className="text-xs text-muted text-center">
-            ¿Prefieres algo ya armado? <Link to="/products" className="text-primary hover:underline">Ver menús de la casa</Link>
+            ¿Prefieres algo ya armado? <Link to="/products" className="link">Ver menús de la casa</Link>
           </p>
         </aside>
       </div>
