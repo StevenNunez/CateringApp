@@ -16,7 +16,7 @@ import { categoryLabel } from '../constants/categories';
 import { isFood } from '../shared/catalog';
 import { INGREDIENT_UNITS, recipeUnit, toPurchaseUnit, productUnitCost } from '../shared/operations';
 
-const box = 'p-2 rounded-lg border border-secondary bg-background dark:bg-dark-background text-foreground dark:text-dark-foreground';
+const box = 'input';
 const field = `w-full ${box}`;
 const unitLabel = (u) => ({ kg: 'kilo', l: 'litro', un: 'unidad' })[u] || u;
 const pct = (x) => `${Math.round(x * 100)}%`;
@@ -38,7 +38,7 @@ function IngredientRow({ ing, onSaved, onDelete }) {
   };
   if (!edit) {
     return (
-      <tr className="border-t border-secondary/50">
+      <tr className="border-t border-line/50">
         <td className="py-2 pr-2">{ing.name}</td>
         <td className="py-2 pr-2">{unitLabel(ing.unit)}</td>
         <td className="py-2 pr-2 text-right">{formatPrice(ing.costPerUnit)}</td>
@@ -46,7 +46,7 @@ function IngredientRow({ ing, onSaved, onDelete }) {
           <button type="button" onClick={() => setEdit({ name: ing.name, unit: ing.unit, costPerUnit: String(ing.costPerUnit) })} className="p-1.5 rounded hover:bg-secondary/40" aria-label={`Editar ${ing.name}`}>
             <Pencil className="w-4 h-4" />
           </button>
-          <button type="button" onClick={() => onDelete(ing)} className="p-1.5 rounded hover:bg-red-100 text-red-600" aria-label={`Eliminar ${ing.name}`}>
+          <button type="button" onClick={() => onDelete(ing)} className="p-1.5 rounded hover:bg-danger-soft text-danger" aria-label={`Eliminar ${ing.name}`}>
             <Trash2 className="w-4 h-4" />
           </button>
         </td>
@@ -54,7 +54,7 @@ function IngredientRow({ ing, onSaved, onDelete }) {
     );
   }
   return (
-    <tr className="border-t border-secondary/50">
+    <tr className="border-t border-line/50">
       <td className="py-2 pr-2">
         <input value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} className={field} aria-label="Nombre" maxLength={80} />
       </td>
@@ -67,7 +67,7 @@ function IngredientRow({ ing, onSaved, onDelete }) {
         <input type="number" min="0" inputMode="numeric" value={edit.costPerUnit} onChange={(e) => setEdit({ ...edit, costPerUnit: e.target.value })} className={`${field} text-right`} aria-label="Precio" />
       </td>
       <td className="py-2 text-right whitespace-nowrap">
-        <button type="button" disabled={busy} onClick={save} className="p-1.5 rounded hover:bg-green-100 text-green-700" aria-label="Guardar"><Check className="w-4 h-4" /></button>
+        <button type="button" disabled={busy} onClick={save} className="p-1.5 rounded hover:bg-success-soft text-success" aria-label="Guardar"><Check className="w-4 h-4" /></button>
         <button type="button" onClick={() => setEdit(null)} className="p-1.5 rounded hover:bg-secondary/40" aria-label="Cancelar"><X className="w-4 h-4" /></button>
       </td>
     </tr>
@@ -109,7 +109,7 @@ function RecipeEditor({ product, recipe, ingredients, ingredientsById, onSaved }
       {rows.map((r, idx) => {
         const ing = ingredientsById.get(r.ingredientId);
         return (
-          <div key={r.ingredientId} className="flex flex-wrap sm:flex-nowrap items-center gap-x-2 gap-y-1 border-b border-secondary/30 pb-2 sm:border-0 sm:pb-0">
+          <div key={r.ingredientId} className="flex flex-wrap sm:flex-nowrap items-center gap-x-2 gap-y-1 border-b border-line/30 pb-2 sm:border-0 sm:pb-0">
             <span className="basis-full sm:basis-0 sm:flex-1 min-w-0 font-medium sm:font-normal">{ing?.name || 'Ingrediente eliminado'}</span>
             <label className="flex items-center gap-1 text-sm shrink-0">
               <input
@@ -125,7 +125,7 @@ function RecipeEditor({ product, recipe, ingredients, ingredientsById, onSaved }
               <span className="w-7">{recipeUnit(ing?.unit)}</span>
             </label>
             <span className="ml-auto sm:ml-0 w-16 shrink-0 text-right text-sm text-muted">{formatPrice(Math.round(rowCost(r)))}</span>
-            <button type="button" onClick={() => setRows(rows.filter((_, i) => i !== idx))} className="p-1.5 rounded hover:bg-red-100 text-red-600" aria-label={`Quitar ${ing?.name || 'ingrediente'}`}>
+            <button type="button" onClick={() => setRows(rows.filter((_, i) => i !== idx))} className="p-1.5 rounded hover:bg-danger-soft text-danger" aria-label={`Quitar ${ing?.name || 'ingrediente'}`}>
               <Trash2 className="w-4 h-4" />
             </button>
           </div>
@@ -148,7 +148,7 @@ function RecipeEditor({ product, recipe, ingredients, ingredientsById, onSaved }
           Costo por porción: <strong>{formatPrice(Math.round(total))}</strong>
           {product.price > 0 && <> · queda {pct((product.price - total) / product.price)}</>}
         </span>
-        <button type="button" onClick={save} disabled={saving} className="px-4 py-2 rounded-lg bg-primary font-semibold disabled:opacity-50">
+        <button type="button" onClick={save} disabled={saving} className="btn-primary">
           {saving ? 'Guardando…' : 'Guardar receta'}
         </button>
       </div>
@@ -182,7 +182,7 @@ export default function CostsAdmin({ products }) {
   const shown = dishes.filter((p) => p.name.toLowerCase().includes(filter.trim().toLowerCase()));
   const withoutRecipe = dishes.filter((p) => isFood(p) && !recipes[p.id]?.length).length;
 
-  if (error) return <p className="text-center text-red-600">No se pudieron cargar los costos: {error}</p>;
+  if (error) return <p className="text-center text-danger">No se pudieron cargar los costos: {error}</p>;
   if (!ingredients) return <p className="text-center text-muted animate-pulse">Cargando costos…</p>;
 
   const addIngredient = async (e) => {
@@ -228,9 +228,9 @@ export default function CostsAdmin({ products }) {
 
   return (
     <div className="max-w-4xl mx-auto space-y-8 animate-fade-in">
-      <section className="rounded-lg shadow-md p-6 space-y-4" aria-labelledby="ing-title">
+      <section className="card p-6 space-y-4" aria-labelledby="ing-title">
         <div>
-          <h2 id="ing-title" className="text-xl font-headline font-bold">Ingredientes</h2>
+          <h2 id="ing-title" className="title-card text-xl">Ingredientes</h2>
           <p className="text-sm text-muted">Lo que compras y cuánto te cuesta. Actualiza el precio cuando cambie y se recalcula todo.</p>
         </div>
         <form onSubmit={addIngredient} className="grid sm:grid-cols-[2fr_1fr_1fr_auto] gap-2 items-end" aria-label="Nuevo ingrediente">
@@ -248,7 +248,7 @@ export default function CostsAdmin({ products }) {
             Precio por {unitLabel(newIng.unit)}
             <input type="number" min="0" inputMode="numeric" value={newIng.costPerUnit} onChange={(e) => setNewIng({ ...newIng, costPerUnit: e.target.value })} placeholder="14990" className={field} />
           </label>
-          <button type="submit" className="px-4 py-2 rounded-lg bg-primary font-semibold flex items-center gap-1 justify-center">
+          <button type="submit" className="btn-primary">
             <Plus className="w-4 h-4" /> Agregar
           </button>
         </form>
@@ -280,13 +280,13 @@ export default function CostsAdmin({ products }) {
         )}
       </section>
 
-      <section className="rounded-lg shadow-md p-6 space-y-4" aria-labelledby="rec-title">
+      <section className="card p-6 space-y-4" aria-labelledby="rec-title">
         <div>
-          <h2 id="rec-title" className="text-xl font-headline font-bold">Recetas por plato</h2>
+          <h2 id="rec-title" className="title-card text-xl">Recetas por plato</h2>
           <p className="text-sm text-muted">Abre un plato y anota cuánto lleva una porción. Verás cuánto te cuesta y cuánto te queda.</p>
         </div>
         {withoutRecipe > 0 && (
-          <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-amber-900 text-sm flex items-center gap-2" role="status">
+          <p className="rounded-lg border border-warning/30 bg-warning-soft p-3 text-warning text-sm flex items-center gap-2" role="status">
             <AlertTriangle className="w-4 h-4 shrink-0" />
             {withoutRecipe === 1 ? '1 plato no tiene receta' : `${withoutRecipe} platos no tienen receta`}: no entran en la lista de compras ni en el costo.
           </p>
@@ -306,11 +306,11 @@ export default function CostsAdmin({ products }) {
                   {unit == null && !isFood(p) ? (
                     <span className="text-xs text-muted">Sin costo anotado</span>
                   ) : unit == null ? (
-                    <span className="text-xs px-2 py-1 rounded-full bg-amber-100 text-amber-900">Sin receta</span>
+                    <span className="text-xs px-2 py-1 rounded-full bg-warning-soft text-warning">Sin receta</span>
                   ) : (
                     <span className="text-sm text-right">
                       cuesta {formatPrice(Math.round(unit))}
-                      <span className={`block text-xs ${p.price - unit < 0 ? 'text-red-600 font-semibold' : 'text-green-700'}`}>
+                      <span className={`block text-xs ${p.price - unit < 0 ? 'text-danger font-semibold' : 'text-success'}`}>
                         queda {formatPrice(Math.round(p.price - unit))} ({p.price ? pct((p.price - unit) / p.price) : '—'})
                       </span>
                     </span>
@@ -333,14 +333,14 @@ export default function CostsAdmin({ products }) {
         </ul>
       </section>
 
-      <section className="rounded-lg shadow-md p-6 space-y-3" aria-labelledby="wait-title">
-        <h2 id="wait-title" className="text-xl font-headline font-bold">Garzones</h2>
+      <section className="card p-6 space-y-3" aria-labelledby="wait-title">
+        <h2 id="wait-title" className="title-card text-xl">Garzones</h2>
         <form onSubmit={saveWaiter} className="flex flex-wrap items-end gap-3">
           <label className="text-sm">
             Le pagas a cada garzón por servicio
             <input type="number" min="0" inputMode="numeric" value={waiterCost} onChange={(e) => setWaiterCost(e.target.value)} className={`${field} sm:w-48`} />
           </label>
-          <button type="submit" className="px-4 py-2 rounded-lg bg-primary font-semibold">Guardar</button>
+          <button type="submit" className="btn-primary">Guardar</button>
         </form>
         {waiterProduct && (
           <p className="text-sm text-muted">

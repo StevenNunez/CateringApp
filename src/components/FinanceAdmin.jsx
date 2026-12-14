@@ -7,8 +7,7 @@ import { getStatusText } from '../constants/orderStatus';
 import { finances, quickRanges } from '../shared/operations';
 import DateRangePicker from './DateRangePicker';
 
-const field =
-  'w-full p-2 rounded-lg border border-secondary bg-background dark:bg-dark-background text-foreground dark:text-dark-foreground';
+const field = 'input';
 const pct = (x) => `${Math.round(x * 100)}%`;
 
 /** Panel → Finanzas: lo vendido, lo que costó y lo que queda realmente. */
@@ -29,7 +28,7 @@ export default function FinanceAdmin({ orders, onGoToCosts }) {
 
   const f = useMemo(() => (data ? finances({ orders, ...data, ...range }) : null), [orders, data, range]);
 
-  if (error) return <p className="text-center text-red-600">No se pudieron calcular las finanzas: {error}</p>;
+  if (error) return <p className="text-center text-danger">No se pudieron calcular las finanzas: {error}</p>;
   if (!f) return <p className="text-center text-muted animate-pulse">Calculando…</p>;
 
   const addExpense = async (e) => {
@@ -69,7 +68,7 @@ export default function FinanceAdmin({ orders, onGoToCosts }) {
       <DateRangePicker value={range} onChange={setRange} />
 
       <section
-        className={`rounded-lg p-6 text-center border-2 ${f.profit >= 0 ? 'border-green-300 bg-green-50 text-green-900' : 'border-red-300 bg-red-50 text-red-900'}`}
+        className={`rounded-lg p-6 text-center border-2 ${f.profit >= 0 ? 'border-success/30 bg-success-soft text-success' : 'border-danger/30 bg-danger-soft text-danger'}`}
         aria-label="Te queda"
       >
         <p className="text-sm font-semibold uppercase tracking-wide">Te queda realmente</p>
@@ -81,9 +80,9 @@ export default function FinanceAdmin({ orders, onGoToCosts }) {
 
       <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
         {cards.map(([label, amount, hint]) => (
-          <div key={label} className="rounded-lg shadow-md p-3">
+          <div key={label} className="card p-3">
             <p className="text-sm text-muted">{label}</p>
-            <p className={`text-lg font-bold ${amount < 0 ? 'text-red-700' : ''}`}>
+            <p className={`text-lg font-bold ${amount < 0 ? 'text-danger' : ''}`}>
               {amount < 0 ? '−' : ''}
               {formatPrice(Math.abs(amount))}
             </p>
@@ -93,7 +92,7 @@ export default function FinanceAdmin({ orders, onGoToCosts }) {
       </div>
 
       {(f.missingRecipes.length > 0 || !data.waiterCost) && (
-        <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-amber-900 text-sm space-y-1" role="alert">
+        <div className="rounded-lg border border-warning/30 bg-warning-soft p-3 text-warning text-sm space-y-1" role="alert">
           <p className="font-semibold flex items-center gap-2"><AlertTriangle className="w-4 h-4" /> Para que el cálculo sea exacto:</p>
           <ul className="list-disc ml-6">
             {f.missingRecipes.length > 0 && <li>Agrega la receta de: {f.missingRecipes.join(', ')} (hoy cuentan como costo $0).</li>}
@@ -103,8 +102,8 @@ export default function FinanceAdmin({ orders, onGoToCosts }) {
         </div>
       )}
 
-      <section className="rounded-lg shadow-md p-6" aria-labelledby="per-order">
-        <h2 id="per-order" className="text-lg font-headline font-bold mb-1">Ganancia por pedido</h2>
+      <section className="card p-6" aria-labelledby="per-order">
+        <h2 id="per-order" className="title-card mb-1">Ganancia por pedido</h2>
         <p className="text-xs text-muted mb-3">Costos estimados con los precios actuales de tus ingredientes. Los pedidos cancelados no cuentan.</p>
         {f.rows.length === 0 ? (
           <p className="text-sm italic">No hay pedidos en estas fechas.</p>
@@ -122,18 +121,18 @@ export default function FinanceAdmin({ orders, onGoToCosts }) {
               </thead>
               <tbody>
                 {f.rows.map(({ order: o, cost, profit, margin }) => (
-                  <tr key={o.id} className="border-t border-secondary/50 align-top">
+                  <tr key={o.id} className="border-t border-line/50 align-top">
                     <td className="py-2 pr-2">
                       <span className="font-medium">{o.menuName}</span> · {o.peopleCount} pers.
                       <span className="block text-xs text-muted">
                         {orderCode(o.id)} · {formatDate(o.eventDate)} · {o.userName || o.userEmail} · {getStatusText(o.status)}
                       </span>
-                      {cost.withoutRecipe.length > 0 && <span className="block text-xs text-amber-700">Sin receta: {cost.withoutRecipe.join(', ')}</span>}
+                      {cost.withoutRecipe.length > 0 && <span className="block text-xs text-warning">Sin receta: {cost.withoutRecipe.join(', ')}</span>}
                     </td>
                     <td className="py-2 pr-2 text-right">{formatPrice(o.total)}</td>
                     <td className="py-2 pr-2 text-right">{formatPrice(cost.ingredients)}</td>
                     <td className="py-2 pr-2 text-right">{formatPrice(cost.waiters)}</td>
-                    <td className={`py-2 pr-2 text-right font-semibold ${profit < 0 ? 'text-red-700' : 'text-green-700'}`}>
+                    <td className={`py-2 pr-2 text-right font-semibold ${profit < 0 ? 'text-danger' : 'text-success'}`}>
                       {formatPrice(profit)}
                       <span className="block text-xs font-normal">{pct(margin)}</span>
                     </td>
@@ -145,9 +144,9 @@ export default function FinanceAdmin({ orders, onGoToCosts }) {
         )}
       </section>
 
-      <section className="rounded-lg shadow-md p-6 space-y-3" aria-labelledby="exp-title">
+      <section className="card p-6 space-y-3" aria-labelledby="exp-title">
         <div>
-          <h2 id="exp-title" className="text-lg font-headline font-bold">Otros gastos</h2>
+          <h2 id="exp-title" className="title-card">Otros gastos</h2>
           <p className="text-xs text-muted">Gas, transporte, envases, arriendo… Se restan en las fechas en que los anotes.</p>
         </div>
         <form onSubmit={addExpense} className="grid sm:grid-cols-[auto_2fr_1fr_auto] gap-2 items-end" aria-label="Nuevo gasto">
@@ -163,7 +162,7 @@ export default function FinanceAdmin({ orders, onGoToCosts }) {
             Monto
             <input type="number" min="1" inputMode="numeric" value={newExp.amount} onChange={(e) => setNewExp({ ...newExp, amount: e.target.value })} placeholder="25000" className={field} />
           </label>
-          <button type="submit" className="px-4 py-2 rounded-lg bg-primary font-semibold flex items-center gap-1 justify-center">
+          <button type="submit" className="btn-primary">
             <Plus className="w-4 h-4" /> Agregar gasto
           </button>
         </form>
@@ -176,7 +175,7 @@ export default function FinanceAdmin({ orders, onGoToCosts }) {
                 <span className="w-24 text-muted">{formatDate(e.spentOn)}</span>
                 <span className="flex-1">{e.description}</span>
                 <span className="font-semibold">{formatPrice(e.amount)}</span>
-                <button type="button" onClick={() => removeExpense(e)} className="p-1.5 rounded hover:bg-red-100 text-red-600" aria-label={`Eliminar gasto ${e.description}`}>
+                <button type="button" onClick={() => removeExpense(e)} className="p-1.5 rounded hover:bg-danger-soft text-danger" aria-label={`Eliminar gasto ${e.description}`}>
                   <Trash2 className="w-4 h-4" />
                 </button>
               </li>

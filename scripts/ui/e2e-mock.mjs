@@ -46,7 +46,7 @@ async function run(label, contextOptions, steps) {
 const login = async (page, email) => {
   await page.fill('#email', email);
   await page.fill('#password', 'Demo1234');
-  await page.getByRole('button', { name: 'Iniciar Sesión' }).click();
+  await page.getByRole('button', { name: 'Iniciar sesión', exact: true }).click();
 };
 const eventDate = (() => {
   const d = new Date(Date.now() + 7 * 86_400_000);
@@ -80,7 +80,7 @@ await run('Escritorio', { viewport: { width: 1366, height: 850 } }, [
   ['contraseña incorrecta muestra un error claro', async (p) => {
     await p.fill('#email', 'demo@cateringapp.test');
     await p.fill('#password', 'Mala1234');
-    await p.getByRole('button', { name: 'Iniciar Sesión' }).click();
+    await p.getByRole('button', { name: 'Iniciar sesión', exact: true }).click();
     await p.getByText('Correo o contraseña incorrectos').first().waitFor();
   }],
   ['tras el login vuelve a los menús', async (p) => {
@@ -111,8 +111,8 @@ await run('Escritorio', { viewport: { width: 1366, height: 850 } }, [
   ['pedir sin fecha ni dirección marca los campos, sin enviar', async (p) => {
     await p.getByRole('button', { name: 'Confirmar pedido' }).click();
     await p.getByText('Completa los datos marcados en rojo').first().waitFor();
-    await p.locator('#address.border-red-500').waitFor();
-    await p.locator('fieldset[aria-label="Cómo se sirve"].border-red-500').waitFor();
+    await p.locator('#address[aria-invalid="true"]').waitFor();
+    await p.locator('fieldset[aria-label="Cómo se sirve"][aria-invalid="true"]').waitFor();
   }],
   ['el cliente ve qué incluye su pedido y elige cómo se sirve', async (p) => {
     const incl = p.locator('section[aria-label="Qué incluye tu pedido"]');
@@ -411,11 +411,15 @@ await run('Arma tu menú, garzones y admin', {}, [
 ]);
 
 await run('Celular', { ...devices['iPhone 13'] }, [
-  ['los menús se ven sin desbordes horizontales', async (p) => {
+  ['portada, menús, arma tu menú y contacto se ven sin desbordes horizontales', async (p) => {
+    for (const path of ['/', '/products', '/arma-tu-menu', '/contact']) {
+      await p.goto(`${B}${path}`);
+      await p.locator('h1').first().waitFor();
+      await p.waitForTimeout(300);
+      const overflow = await p.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      if (overflow > 1) throw new Error(`${path} se desborda ${overflow}px a lo ancho`);
+    }
     await p.goto(`${B}/products`);
-    await p.locator('[aria-label^="Menú "]').first().waitFor();
-    const overflow = await p.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-    if (overflow > 1) throw new Error(`la página se desborda ${overflow}px a lo ancho`);
   }],
   ['el menú hamburguesa navega y se cierra solo', async (p) => {
     await p.getByRole('button', { name: 'Abrir menú' }).click();

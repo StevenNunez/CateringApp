@@ -3,8 +3,7 @@ import { quickRanges } from '../shared/operations';
 /** Rango de fechas con atajos (Hoy, Mañana, Esta semana...). value: { from, to } */
 export default function DateRangePicker({ value, onChange, label = 'Fechas' }) {
   const ranges = quickRanges();
-  const field =
-    'p-2 rounded-lg border border-secondary bg-background dark:bg-dark-background text-foreground dark:text-dark-foreground';
+  const field = 'input w-auto';
   return (
     <fieldset className="flex flex-wrap items-end gap-3 print:hidden">
       <legend className="sr-only">{label}</legend>
@@ -18,7 +17,7 @@ export default function DateRangePicker({ value, onChange, label = 'Fechas' }) {
               onClick={() => onChange({ from: r.from, to: r.to })}
               aria-pressed={active}
               className={`px-3 py-1.5 rounded-full text-sm border ${
-                active ? 'bg-primary border-primary font-semibold' : 'border-secondary hover:bg-secondary/40'
+                active ? 'bg-primary border-primary font-semibold' : 'border-line hover:bg-secondary/40'
               }`}
             >
               {r.label}

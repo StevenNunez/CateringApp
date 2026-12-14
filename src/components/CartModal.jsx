@@ -17,10 +17,7 @@ const phoneOk = (v) => {
   return d >= 8 && d <= 15 && v.trim().length <= 30;
 };
 
-const inputClass = (invalid) =>
-  `pl-10 p-3 border rounded-lg bg-background text-foreground focus:ring-2 focus:ring-primary w-full transition ${
-    invalid ? 'border-red-500' : 'border-secondary'
-  }`;
+const inputClass = (invalid) => `input pl-10 ${invalid ? 'border-danger ring-1 ring-danger' : ''}`;
 
 /** Orden de los otros extras (bebidas, vajilla y garzones tienen su sección). */
 const EXTRA_ORDER = ['Desserts', 'Breakfast', 'Lunch', 'Dinner', 'Combos'];
@@ -37,7 +34,7 @@ function Stepper({ product, value, onChange, max = 1000, unitLabel }) {
         type="button"
         onClick={() => onChange(value - 1)}
         disabled={value === 0}
-        className="p-1.5 bg-secondary rounded-md hover:bg-primary disabled:opacity-40"
+        className="btn-secondary btn-icon"
         aria-label={`Quitar una unidad de ${product.name}`}
       >
         <Minus className="w-4 h-4" />
@@ -50,7 +47,7 @@ function Stepper({ product, value, onChange, max = 1000, unitLabel }) {
         type="button"
         onClick={() => onChange(value + 1)}
         disabled={value >= max}
-        className="p-1.5 bg-secondary rounded-md hover:bg-primary disabled:opacity-40"
+        className="btn-secondary btn-icon"
         aria-label={`Agregar una unidad de ${product.name}`}
       >
         <Plus className="w-4 h-4" />
@@ -63,7 +60,7 @@ function Stepper({ product, value, onChange, max = 1000, unitLabel }) {
 function Included({ ok, children }) {
   return (
     <li className="flex gap-2">
-      {ok ? <Check className="w-4 h-4 mt-0.5 text-green-700 shrink-0" aria-label="Incluido" /> : <X className="w-4 h-4 mt-0.5 text-muted shrink-0" aria-label="No incluido" />}
+      {ok ? <Check className="w-4 h-4 mt-0.5 text-success shrink-0" aria-label="Incluido" /> : <X className="w-4 h-4 mt-0.5 text-muted shrink-0" aria-label="No incluido" />}
       <span className={ok ? '' : 'text-muted'}>{children}</span>
     </li>
   );
@@ -287,7 +284,7 @@ function CartModal({ isOpen, onClose }) {
       setPaymentPlan('deposit');
       setTriedSubmit(false);
       toast.success(
-        `¡Pedido recibido! Para reservarlo, paga ${paymentPlan === 'full' ? 'el total' : `el abono (${DEPOSIT_PERCENT}%)`} de ${formatPrice(result?.dueNow ?? payNow)} aquí en "Mis pedidos". También te lo enviamos por correo.`,
+`¡Pedido recibido! Para reservarlo, paga ${paymentPlan === 'full' ? 'el total' : `el abono (${DEPOSIT_PERCENT}%)`} de ${formatPrice(result?.dueNow ?? payNow)} aquí en "Mis pedidos". También te lo enviamos por correo.`,
         { autoClose: 9000 }
       );
       onClose();
@@ -304,13 +301,13 @@ function CartModal({ isOpen, onClose }) {
   const emptyState = (
     <div className="flex flex-col items-center justify-center flex-grow p-6 text-center animate-fade-in">
       <ShoppingCart className="w-16 h-16 text-muted mb-4" />
-      <p className="text-xl font-headline font-semibold mb-2">Aún no eliges un menú</p>
+      <p className="title-card text-xl mb-2">Aún no eliges un menú</p>
       <p className="text-muted mb-6">Elige un desayuno, almuerzo o cena y aquí armas tu pedido.</p>
       <div className="flex flex-wrap gap-3 justify-center">
-        <Link to="/products" onClick={onClose} className="px-6 py-3 bg-primary rounded-lg shadow-md hover:bg-primary/90">
+        <Link to="/products" onClick={onClose} className="btn-primary">
           Ver menús
         </Link>
-        <Link to="/arma-tu-menu" onClick={onClose} className="px-6 py-3 border-2 border-primary rounded-lg hover:bg-primary">
+        <Link to="/arma-tu-menu" onClick={onClose} className="btn-secondary">
           Arma tu menú
         </Link>
       </div>
@@ -319,7 +316,7 @@ function CartModal({ isOpen, onClose }) {
 
   return (
     <div
-      className="fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center z-50 font-sans"
+      className="fixed inset-0 bg-foreground/60 flex items-center justify-center z-50 font-sans"
       role="dialog"
       aria-modal="true"
       aria-label="Tu pedido"
@@ -327,15 +324,15 @@ function CartModal({ isOpen, onClose }) {
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="relative bg-background rounded-xl w-full max-w-lg mx-4 flex flex-col max-h-[92vh] shadow-xl animate-slide-in"
+        className="relative bg-surface rounded-card w-full max-w-lg mx-4 flex flex-col max-h-[92vh] shadow-xl animate-slide-in"
       >
-        <div className="p-6 border-b border-secondary">
-          <h2 className="text-2xl font-headline font-bold">Tu pedido</h2>
+        <div className="p-6 border-b border-line">
+          <h2 className="title-section">Tu pedido</h2>
           <p className="text-sm text-muted">Personas, cómo se sirve, bebidas, fecha y lugar</p>
           <button
             onClick={onClose}
             ref={closeRef}
-            className="absolute top-4 right-4 text-muted hover:text-primary"
+            className="absolute top-4 right-4 text-muted hover:text-primary-ink"
             aria-label="Cerrar pedido"
           >
             <X className="w-7 h-7" />
@@ -353,11 +350,11 @@ function CartModal({ isOpen, onClose }) {
           <>
             <div className="flex-grow overflow-y-auto p-6 space-y-6">
               {/* Menú elegido */}
-              <section aria-label="Menú elegido" className="rounded-lg border border-secondary p-4">
+              <section aria-label="Menú elegido" className="rounded-lg border border-line p-4">
                 <div className="flex items-start justify-between gap-3">
                   <div>
                     <p className="text-xs font-medium uppercase tracking-wide text-muted">{serviceLabel(menu.serviceType)}</p>
-                    <h3 className="text-lg font-headline font-bold">{menu.name}</h3>
+                    <h3 className="title-card">{menu.name}</h3>
                   </div>
                   <div className="text-right">
                     <p className="font-semibold">{formatPrice(perPerson)}</p>
@@ -367,11 +364,11 @@ function CartModal({ isOpen, onClose }) {
                 <MenuItemsList items={menu.items} className="mt-2" />
                 <div className="mt-3 flex gap-4 text-sm">
                   {menu.custom ? (
-                    <Link to="/arma-tu-menu" onClick={onClose} className="text-primary font-medium hover:underline">
+                    <Link to="/arma-tu-menu" onClick={onClose} className="text-primary-ink font-medium hover:underline">
                       Editar mi menú
                     </Link>
                   ) : (
-                    <Link to="/products" onClick={onClose} className="text-primary font-medium hover:underline">
+                    <Link to="/products" onClick={onClose} className="text-primary-ink font-medium hover:underline">
                       Cambiar menú
                     </Link>
                   )}
@@ -380,7 +377,7 @@ function CartModal({ isOpen, onClose }) {
                       clearCart();
                       toast.info('Quitaste el menú de tu pedido.');
                     }}
-                    className="inline-flex items-center gap-1 text-muted hover:text-red-600"
+                    className="inline-flex items-center gap-1 text-muted hover:text-danger"
                   >
                     <Trash2 className="w-4 h-4" /> Quitar
                   </button>
@@ -389,7 +386,7 @@ function CartModal({ isOpen, onClose }) {
 
               {/* Personas */}
               <div>
-                <label htmlFor="peopleCount" className="block text-sm font-medium text-muted mb-1">
+                <label htmlFor="peopleCount" className="label">
                   ¿Cuántas personas? <span className="font-normal">(mínimo {menu.minPeople})</span>
                 </label>
                 <div className="relative">
@@ -407,7 +404,7 @@ function CartModal({ isOpen, onClose }) {
                   />
                 </div>
                 {people > 0 && people < menu.minPeople && (
-                  <p className="mt-1 text-sm text-red-600">Este menú es para {menu.minPeople} personas o más.</p>
+                  <p className="mt-1 text-sm text-danger">Este menú es para {menu.minPeople} personas o más.</p>
                 )}
               </div>
 
@@ -415,10 +412,11 @@ function CartModal({ isOpen, onClose }) {
               {servingOptions.length > 0 && (
                 <fieldset
                   aria-label="Cómo se sirve"
-                  className={`rounded-lg border p-4 space-y-2 ${triedSubmit && needsServing ? 'border-red-500' : 'border-secondary'}`}
+                  aria-invalid={triedSubmit && needsServing}
+                  className={`rounded-lg border p-4 space-y-2 ${triedSubmit && needsServing ? 'border-danger ring-1 ring-danger' : 'border-line'}`}
                 >
                   <legend className="px-1 font-medium flex items-center gap-2">
-                    <UtensilsCrossed className="w-5 h-5 text-primary" aria-hidden="true" /> ¿Cómo se sirve?
+                    <UtensilsCrossed className="w-5 h-5 text-primary-ink" aria-hidden="true" /> ¿Cómo se sirve?
                   </legend>
                   <p className="text-xs text-muted">La comida llega lista para servir. Elige si también llevamos platos, cubiertos, vasos y servilletas.</p>
                   {[{ id: 'none', name: 'Solo la comida', description: 'Tú pones platos, cubiertos, vasos y servilletas.', price: 0 }, ...servingOptions].map((o) => {
@@ -426,7 +424,7 @@ function CartModal({ isOpen, onClose }) {
                     return (
                       <label
                         key={o.id}
-                        className={`flex gap-3 rounded-lg border p-3 cursor-pointer ${checked ? 'border-primary bg-primary/10' : 'border-secondary'}`}
+                        className={`flex gap-3 rounded-lg border p-3 cursor-pointer ${checked ? 'border-primary bg-primary/10' : 'border-line'}`}
                       >
                         <input type="radio" name="serving" checked={checked} onChange={() => update({ serving: o.id })} className="mt-1" />
                         <span className="flex-1">
@@ -444,12 +442,12 @@ function CartModal({ isOpen, onClose }) {
                       </label>
                     );
                   })}
-                  {triedSubmit && needsServing && <p className="text-sm text-red-600">Elige una opción.</p>}
+                  {triedSubmit && needsServing && <p className="text-sm text-danger">Elige una opción.</p>}
                   {rentals.map((p) => {
                     const q = cart.extras?.[p.id] || 0;
                     const tip = /mantel/i.test(p.name) ? suggestedTablecloths(people) : 0;
                     return (
-                      <div key={p.id} className="flex items-center gap-3 pt-2 border-t border-secondary" aria-label={`Montaje ${p.name}`}>
+                      <div key={p.id} className="flex items-center gap-3 pt-2 border-t border-line" aria-label={`Montaje ${p.name}`}>
                         <div className="flex-1 min-w-0">
                           <p className="font-medium">{p.name}</p>
                           <p className="text-xs text-muted">
@@ -457,7 +455,7 @@ function CartModal({ isOpen, onClose }) {
                             {formatPrice(p.price)} c/u.
                           </p>
                           {tip > 0 && q !== tip && (
-                            <button type="button" onClick={() => setExtra(p, tip)} className="text-xs text-primary font-medium hover:underline">
+                            <button type="button" onClick={() => setExtra(p, tip)} className="text-xs text-primary-ink font-medium hover:underline">
                               Usar sugerencia ({tip}, una por mesa de 8)
                             </button>
                           )}
@@ -471,9 +469,9 @@ function CartModal({ isOpen, onClose }) {
 
               {/* Bebidas */}
               {(drinkOptions.length > 0 || menuDrinks.length > 0) && (
-                <section aria-label="Bebidas" className="rounded-lg border border-secondary p-4">
+                <section aria-label="Bebidas" className="rounded-lg border border-line p-4">
                   <p className="font-medium flex items-center gap-2">
-                    <CupSoda className="w-5 h-5 text-primary" aria-hidden="true" /> Bebidas
+                    <CupSoda className="w-5 h-5 text-primary-ink" aria-hidden="true" /> Bebidas
                   </p>
                   <p className="text-xs text-muted">
                     {menuDrinks.length > 0
@@ -489,7 +487,7 @@ function CartModal({ isOpen, onClose }) {
                             <p className="truncate">{p.name}</p>
                             <p className="text-xs text-muted">
                               {formatPrice(p.price)} c/u
-                              {p.stock === 0 && <span className="text-red-600"> · sin stock</span>}
+                              {p.stock === 0 && <span className="text-danger"> · sin stock</span>}
                             </p>
                           </div>
                           <Stepper product={p} value={q} onChange={(n) => setExtra(p, n)} max={p.stock} />
@@ -502,9 +500,9 @@ function CartModal({ isOpen, onClose }) {
 
               {/* Garzones */}
               {waiter && (
-                <section aria-label="Servicio de garzones" className="rounded-lg border border-secondary p-4">
+                <section aria-label="Servicio de garzones" className="rounded-lg border border-line p-4">
                   <div className="flex items-start gap-3">
-                    <ConciergeBell className="w-6 h-6 text-primary shrink-0" aria-hidden="true" />
+                    <ConciergeBell className="w-6 h-6 text-primary-ink shrink-0" aria-hidden="true" />
                     <div className="flex-1">
                       <p className="font-medium">¿Quieres garzones?</p>
                       <p className="text-xs text-muted">
@@ -518,7 +516,7 @@ function CartModal({ isOpen, onClose }) {
                       <button
                         type="button"
                         onClick={() => setExtra(waiter, suggestedWaiters(people))}
-                        className="text-sm text-primary font-medium hover:underline"
+                        className="text-sm text-primary-ink font-medium hover:underline"
                       >
                         Usar sugerencia ({suggestedWaiters(people)})
                       </button>
@@ -530,7 +528,7 @@ function CartModal({ isOpen, onClose }) {
                         type="button"
                         onClick={() => setExtra(waiter, waiters - 1)}
                         disabled={waiters === 0}
-                        className="p-1.5 bg-secondary rounded-md hover:bg-primary disabled:opacity-40"
+                        className="btn-secondary btn-icon"
                         aria-label="Quitar un garzón"
                       >
                         <Minus className="w-4 h-4" />
@@ -541,7 +539,7 @@ function CartModal({ isOpen, onClose }) {
                       <button
                         type="button"
                         onClick={() => setExtra(waiter, waiters + 1)}
-                        className="p-1.5 bg-secondary rounded-md hover:bg-primary"
+                        className="btn-secondary btn-icon"
                         aria-label="Agregar un garzón"
                       >
                         <Plus className="w-4 h-4" />
@@ -577,14 +575,14 @@ function CartModal({ isOpen, onClose }) {
                             <p className="truncate">{p.name}</p>
                             <p className="text-xs text-muted">
                               {categoryLabel(p.category)} · {formatPrice(p.price)} c/u
-                              {p.stock === 0 && <span className="text-red-600"> · sin stock</span>}
+                              {p.stock === 0 && <span className="text-danger"> · sin stock</span>}
                             </p>
                           </div>
                           <div className="flex items-center gap-2">
                             <button
                               onClick={() => setExtra(p, q - 1)}
                               disabled={q === 0}
-                              className="p-1.5 bg-secondary rounded-md hover:bg-primary disabled:opacity-40"
+                              className="btn-secondary btn-icon"
                               aria-label={`Quitar una unidad de ${p.name}`}
                             >
                               <Minus className="w-4 h-4" />
@@ -595,7 +593,7 @@ function CartModal({ isOpen, onClose }) {
                             <button
                               onClick={() => setExtra(p, q + 1)}
                               disabled={q >= p.stock}
-                              className="p-1.5 bg-secondary rounded-md hover:bg-primary disabled:opacity-40"
+                              className="btn-secondary btn-icon"
                               aria-label={`Agregar una unidad de ${p.name}`}
                             >
                               <Plus className="w-4 h-4" />
@@ -610,9 +608,9 @@ function CartModal({ isOpen, onClose }) {
 
               {/* Fecha, hora y lugar */}
               <section className="grid gap-4" aria-label="Datos del evento">
-                <h3 className="text-lg font-headline font-semibold">Fecha, lugar y contacto</h3>
+                <h3 className="title-card">Fecha, lugar y contacto</h3>
                 <div>
-                  <label htmlFor="eventDate" className="block text-sm font-medium text-muted mb-1">
+                  <label htmlFor="eventDate" className="label">
                     Fecha del evento
                   </label>
                   <div className="relative">
@@ -629,7 +627,7 @@ function CartModal({ isOpen, onClose }) {
                   </div>
                 </div>
                 <div>
-                  <label htmlFor="deliveryTime" className="block text-sm font-medium text-muted mb-1">
+                  <label htmlFor="deliveryTime" className="label">
                     Hora de entrega
                   </label>
                   <div className="relative">
@@ -655,13 +653,13 @@ function CartModal({ isOpen, onClose }) {
                     )}
                   </div>
                   {eventDate && !loadingTimes && availableTimes.length === 0 && (
-                    <p className="mt-1 text-sm text-amber-700" role="status">
+                    <p className="mt-1 text-sm text-warning" role="status">
                       No quedan horarios para esa fecha. Prueba con otro día.
                     </p>
                   )}
                 </div>
                 <div>
-                  <label htmlFor="address" className="block text-sm font-medium text-muted mb-1">
+                  <label htmlFor="address" className="label">
                     Dirección del evento
                   </label>
                   <div className="relative">
@@ -673,12 +671,13 @@ function CartModal({ isOpen, onClose }) {
                       value={address}
                       onChange={(e) => setAddress(e.target.value)}
                       className={inputClass(triedSubmit && !address.trim())}
+                      aria-invalid={triedSubmit && !address.trim()}
                       required
                     />
                   </div>
                 </div>
                 <div>
-                  <label htmlFor="contactPhone" className="block text-sm font-medium text-muted mb-1">
+                  <label htmlFor="contactPhone" className="label">
                     Teléfono de contacto <span className="font-normal">(para coordinar la entrega)</span>
                   </label>
                   <div className="relative">
@@ -696,10 +695,10 @@ function CartModal({ isOpen, onClose }) {
                       required
                     />
                   </div>
-                  {triedSubmit && !phoneOk(contactPhone) && <p className="mt-1 text-sm text-red-600">Escribe un teléfono válido, ej: +56 9 1234 5678.</p>}
+                  {triedSubmit && !phoneOk(contactPhone) && <p className="mt-1 text-sm text-danger">Escribe un teléfono válido, ej: +56 9 1234 5678.</p>}
                 </div>
                 <div>
-                  <label htmlFor="notes" className="block text-sm font-medium text-muted mb-1">
+                  <label htmlFor="notes" className="label">
                     Indicaciones para el servicio <span className="font-normal">(opcional)</span>
                   </label>
                   <div className="relative">
@@ -721,7 +720,7 @@ function CartModal({ isOpen, onClose }) {
               {/* Qué incluye */}
               <section aria-label="Qué incluye tu pedido" className="rounded-lg bg-secondary/40 p-4">
                 <p className="font-medium flex items-center gap-2 mb-2">
-                  <Info className="w-5 h-5 text-primary" aria-hidden="true" /> Qué incluye tu pedido
+                  <Info className="w-5 h-5 text-primary-ink" aria-hidden="true" /> Qué incluye tu pedido
                 </p>
                 <ul className="space-y-1 text-sm">
                   <Included ok>
@@ -758,8 +757,8 @@ function CartModal({ isOpen, onClose }) {
 
               {/* Pago */}
               <fieldset className="space-y-2">
-                <legend className="text-lg font-headline font-semibold mb-2">Forma de pago</legend>
-                <label className={`flex gap-3 rounded-lg border p-3 cursor-pointer ${paymentPlan === 'deposit' ? 'border-primary bg-primary/10' : 'border-secondary'}`}>
+                <legend className="title-card mb-2">Forma de pago</legend>
+                <label className={`flex gap-3 rounded-lg border p-3 cursor-pointer ${paymentPlan === 'deposit' ? 'border-primary bg-primary/10' : 'border-line'}`}>
                   <input type="radio" name="paymentPlan" value="deposit" checked={paymentPlan === 'deposit'} onChange={() => setPaymentPlan('deposit')} className="mt-1" />
                   <span>
                     <span className="font-medium">Abono del {DEPOSIT_PERCENT}% ahora</span>
@@ -768,7 +767,7 @@ function CartModal({ isOpen, onClose }) {
                     </span>
                   </span>
                 </label>
-                <label className={`flex gap-3 rounded-lg border p-3 cursor-pointer ${paymentPlan === 'full' ? 'border-primary bg-primary/10' : 'border-secondary'}`}>
+                <label className={`flex gap-3 rounded-lg border p-3 cursor-pointer ${paymentPlan === 'full' ? 'border-primary bg-primary/10' : 'border-line'}`}>
                   <input type="radio" name="paymentPlan" value="full" checked={paymentPlan === 'full'} onChange={() => setPaymentPlan('full')} className="mt-1" />
                   <span>
                     <span className="font-medium">Pagar el total ahora</span>
@@ -779,7 +778,7 @@ function CartModal({ isOpen, onClose }) {
             </div>
 
             {/* Resumen */}
-            <div className="p-6 border-t border-secondary space-y-1 text-sm">
+            <div className="p-6 border-t border-line space-y-1 text-sm">
               <div className="flex justify-between">
                 <span>
                   {menu.name}: {formatPrice(perPerson)} × {people || 0} personas
@@ -824,13 +823,13 @@ function CartModal({ isOpen, onClose }) {
                 <span>Total</span>
                 <span>{formatPrice(total)}</span>
               </div>
-              <div className="flex justify-between text-primary font-semibold">
+              <div className="flex justify-between text-primary-ink font-semibold">
                 <span>{paymentPlan === 'full' ? 'A pagar ahora (total)' : `A pagar ahora (${DEPOSIT_PERCENT}%)`}</span>
                 <span>{formatPrice(payNow)}</span>
               </div>
               <button
                 onClick={handleCheckout}
-                className="mt-3 w-full bg-primary px-4 py-3 rounded-lg hover:bg-primary/90 shadow-md disabled:bg-gray-400 disabled:cursor-not-allowed"
+                className="btn-primary mt-3 w-full"
                 disabled={loadingTimes || submitting}
               >
                 {submitting ? 'Enviando pedido…' : 'Confirmar pedido'}

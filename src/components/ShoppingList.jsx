@@ -31,22 +31,22 @@ export default function ShoppingList({ orders, onGoToCosts }) {
     [orders, ingredients, recipes, range]
   );
 
-  if (error) return <p className="text-center text-red-600">No se pudo armar la lista: {error}</p>;
+  if (error) return <p className="text-center text-danger">No se pudo armar la lista: {error}</p>;
   if (!list) return <p className="text-center text-muted animate-pulse">Armando la lista de compras…</p>;
 
   const title = range.from === range.to ? formatDate(range.from) : `${formatDate(range.from)} al ${formatDate(range.to)}`;
 
   const copy = async () => {
     const lines = [
-      `Lista de compras · ${title}`,
-      `${list.orders.length} pedidos · ${list.people} personas${list.waiters ? ` · ${list.waiters} garzones` : ''}`,
+`Lista de compras · ${title}`,
+`${list.orders.length} pedidos · ${list.people} personas${list.waiters ? ` · ${list.waiters} garzones` : ''}`,
       '',
       ...list.items.map((i) => `- ${i.name}: ${formatQuantity(i.quantity, i.unit)}`),
       '',
       ...(list.equipment.length || list.waiters
         ? ['Llevar al servicio:', ...list.equipment.map((e) => `- ${e.name}: ${e.quantity}`), ...(list.waiters ? [`- Garzones: ${list.waiters}`] : []), '']
         : []),
-      `Costo estimado: ${formatPrice(list.total)}`,
+`Costo estimado: ${formatPrice(list.total)}`,
     ];
     try {
       await navigator.clipboard.writeText(lines.join('\n'));
@@ -61,11 +61,11 @@ export default function ShoppingList({ orders, onGoToCosts }) {
       <DateRangePicker value={range} onChange={setRange} />
 
       <div className="flex flex-wrap items-center gap-3">
-        <h2 className="text-xl font-headline font-bold flex-1">Para el {title}</h2>
-        <button type="button" onClick={copy} disabled={!list.items.length} className="px-3 py-2 rounded-lg border border-secondary flex items-center gap-1 disabled:opacity-50 print:hidden">
+        <h2 className="title-card text-xl flex-1">Para el {title}</h2>
+        <button type="button" onClick={copy} disabled={!list.items.length} className="btn-secondary print:hidden">
           <Copy className="w-4 h-4" /> Copiar lista
         </button>
-        <button type="button" onClick={() => window.print()} className="px-3 py-2 rounded-lg border border-secondary flex items-center gap-1 print:hidden">
+        <button type="button" onClick={() => window.print()} className="btn-secondary print:hidden">
           <Printer className="w-4 h-4" /> Imprimir
         </button>
       </div>
@@ -76,7 +76,7 @@ export default function ShoppingList({ orders, onGoToCosts }) {
           ['Personas', list.people],
           ['Garzones', list.waiters],
         ].map(([label, n]) => (
-          <div key={label} className="rounded-lg shadow-md p-3">
+          <div key={label} className="card p-3">
             <p className="text-2xl font-bold">{n}</p>
             <p className="text-sm text-muted">{label}</p>
           </div>
@@ -88,7 +88,7 @@ export default function ShoppingList({ orders, onGoToCosts }) {
       ) : (
         <>
           {list.withoutRecipe.length > 0 && (
-            <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-amber-900 text-sm flex flex-wrap items-center gap-2" role="alert">
+            <div className="rounded-lg border border-warning/30 bg-warning-soft p-3 text-warning text-sm flex flex-wrap items-center gap-2" role="alert">
               <AlertTriangle className="w-4 h-4 shrink-0" />
               <span className="flex-1">
                 Sin receta, no están en la lista: <strong>{list.withoutRecipe.join(', ')}</strong>.
@@ -99,8 +99,8 @@ export default function ShoppingList({ orders, onGoToCosts }) {
             </div>
           )}
 
-          <section className="rounded-lg shadow-md p-6" aria-labelledby="buy-title">
-            <h3 id="buy-title" className="text-lg font-headline font-bold mb-3">Qué comprar</h3>
+          <section className="card p-6" aria-labelledby="buy-title">
+            <h3 id="buy-title" className="title-card mb-3">Qué comprar</h3>
             {list.items.length === 0 ? (
               <p className="text-sm italic">Agrega las recetas de los platos para ver qué comprar.</p>
             ) : (
@@ -116,7 +116,7 @@ export default function ShoppingList({ orders, onGoToCosts }) {
                   </thead>
                   <tbody>
                     {list.items.map((i) => (
-                      <tr key={i.ingredientId} className="border-t border-secondary/50">
+                      <tr key={i.ingredientId} className="border-t border-line/50">
                         <td className="py-2 pr-2 font-medium">{i.name}</td>
                         <td className="py-2 pr-2 text-right whitespace-nowrap">{formatQuantity(i.quantity, i.unit)}</td>
                         <td className="py-2 pr-2 text-right">{formatPrice(i.cost)}</td>
@@ -125,7 +125,7 @@ export default function ShoppingList({ orders, onGoToCosts }) {
                     ))}
                   </tbody>
                   <tfoot>
-                    <tr className="border-t-2 border-secondary font-bold">
+                    <tr className="border-t-2 border-line font-bold">
                       <td className="py-2 pr-2" colSpan={2}>Total estimado</td>
                       <td className="py-2 pr-2 text-right">{formatPrice(list.total)}</td>
                       <td className="hidden sm:table-cell" />
@@ -136,11 +136,11 @@ export default function ShoppingList({ orders, onGoToCosts }) {
             )}
           </section>
 
-          <section className="rounded-lg shadow-md p-6" aria-labelledby="prep-title">
-            <h3 id="prep-title" className="text-lg font-headline font-bold mb-3">Qué preparar</h3>
+          <section className="card p-6" aria-labelledby="prep-title">
+            <h3 id="prep-title" className="title-card mb-3">Qué preparar</h3>
             <ul className="grid sm:grid-cols-2 gap-x-6 gap-y-1 text-sm">
               {list.dishes.map((d) => (
-                <li key={d.productId} className="flex justify-between border-b border-secondary/40 py-1">
+                <li key={d.productId} className="flex justify-between border-b border-line/40 py-1">
                   <span>{d.name}</span>
                   <strong>{d.portions.toLocaleString('es-CL')} porciones</strong>
                 </li>
@@ -148,21 +148,21 @@ export default function ShoppingList({ orders, onGoToCosts }) {
             </ul>
           </section>
 
-          <section className="rounded-lg shadow-md p-6" aria-labelledby="take-title">
-            <h3 id="take-title" className="text-lg font-headline font-bold mb-1">Qué llevar al servicio</h3>
+          <section className="card p-6" aria-labelledby="take-title">
+            <h3 id="take-title" className="title-card mb-1">Qué llevar al servicio</h3>
             <p className="text-xs text-muted mb-3">Vajilla, manteles y garzones que pidieron los clientes.</p>
             {list.equipment.length === 0 && !list.waiters ? (
               <p className="text-sm italic">Ningún pedido pidió vajilla, manteles ni garzones: solo llevas la comida.</p>
             ) : (
               <ul className="grid sm:grid-cols-2 gap-x-6 gap-y-1 text-sm">
                 {list.equipment.map((e) => (
-                  <li key={e.productId} className="flex justify-between border-b border-secondary/40 py-1">
+                  <li key={e.productId} className="flex justify-between border-b border-line/40 py-1">
                     <span>{e.name}</span>
                     <strong>{e.quantity.toLocaleString('es-CL')}</strong>
                   </li>
                 ))}
                 {list.waiters > 0 && (
-                  <li className="flex justify-between border-b border-secondary/40 py-1">
+                  <li className="flex justify-between border-b border-line/40 py-1">
                     <span>Garzones</span>
                     <strong>{list.waiters}</strong>
                   </li>
@@ -171,8 +171,8 @@ export default function ShoppingList({ orders, onGoToCosts }) {
             )}
           </section>
 
-          <section className="rounded-lg shadow-md p-6" aria-labelledby="ord-title">
-            <h3 id="ord-title" className="text-lg font-headline font-bold mb-3">Pedidos incluidos</h3>
+          <section className="card p-6" aria-labelledby="ord-title">
+            <h3 id="ord-title" className="title-card mb-3">Pedidos incluidos</h3>
             <ul className="text-sm space-y-1">
               {[...list.orders]
                 .sort((a, b) => a.eventDate.localeCompare(b.eventDate) || a.deliveryTime.localeCompare(b.deliveryTime))

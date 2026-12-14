@@ -29,11 +29,11 @@ import { getCostSettings, saveCostSettings, listStaff, listAssignments, setOrder
 import DateRangePicker from './DateRangePicker';
 
 const levelClass = {
-  danger: 'bg-red-100 text-red-800 border-red-200',
-  warn: 'bg-amber-100 text-amber-900 border-amber-200',
-  info: 'bg-sky-50 text-sky-900 border-sky-200',
+  danger: 'bg-danger-soft text-danger border-danger/30',
+  warn: 'bg-warning-soft text-warning border-warning/30',
+  info: 'bg-info-soft text-info border-info/30',
 };
-const box = 'p-2 rounded-lg border border-secondary bg-background dark:bg-dark-background text-foreground dark:text-dark-foreground';
+const box = 'input';
 const intOrNull = (v) => (v === '' || v == null ? null : Math.round(Number(v)));
 
 /** Lista con casillas para marcar al cargar (se ve en pantalla y en la hoja impresa). */
@@ -62,26 +62,26 @@ function ContactLines({ order: o }) {
     <>
       <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <span className="flex items-center gap-1">
-          <Phone className="w-4 h-4 text-primary" aria-hidden="true" />
+          <Phone className="w-4 h-4 text-primary-ink" aria-hidden="true" />
           {o.contactPhone || <em className="text-muted">sin teléfono</em>}
         </span>
         {links.tel && (
-          <a href={links.tel} className="text-primary underline print:hidden">
+          <a href={links.tel} className="text-primary-ink underline print:hidden">
             Llamar
           </a>
         )}
         {links.whatsapp && (
-          <a href={links.whatsapp} target="_blank" rel="noreferrer" className="text-primary underline flex items-center gap-1 print:hidden">
+          <a href={links.whatsapp} target="_blank" rel="noreferrer" className="text-primary-ink underline flex items-center gap-1 print:hidden">
             <MessageCircle className="w-4 h-4" aria-hidden="true" /> WhatsApp
           </a>
         )}
       </p>
       <p className="flex items-start gap-1">
-        <MapPin className="w-4 h-4 mt-0.5 text-primary shrink-0" aria-hidden="true" />
+        <MapPin className="w-4 h-4 mt-0.5 text-primary-ink shrink-0" aria-hidden="true" />
         <span>
           {o.address}{' '}
           {links.maps && (
-            <a href={links.maps} target="_blank" rel="noreferrer" className="text-primary underline print:hidden">
+            <a href={links.maps} target="_blank" rel="noreferrer" className="text-primary-ink underline print:hidden">
               Cómo llegar
             </a>
           )}
@@ -177,13 +177,13 @@ function Team({ service, staff, onTeam, printable, onGoToStaff }) {
       <p className="font-semibold mb-1 flex items-center gap-2">
         Equipo
         {missingWaiters > 0 && (
-          <span className="text-xs font-normal text-amber-800">({missingWaiters === 1 ? 'falta 1 garzón' : `faltan ${missingWaiters} garzones`})</span>
+          <span className="text-xs font-normal text-warning">({missingWaiters === 1 ? 'falta 1 garzón' : `faltan ${missingWaiters} garzones`})</span>
         )}
       </p>
       {team.length > 0 ? (
         <ul className="flex flex-wrap gap-2">
           {team.map((s) => (
-            <li key={s.id} className="rounded-full border border-secondary px-2 py-0.5">
+            <li key={s.id} className="rounded-full border border-line px-2 py-0.5">
               {s.name} <span className="text-muted">· {staffRoleLabel(s.role)}</span>
               {printable && s.phone && <span className="text-muted"> · {s.phone}</span>}
             </li>
@@ -199,18 +199,18 @@ function Team({ service, staff, onTeam, printable, onGoToStaff }) {
             setPicked(team.map((s) => s.id));
             setEditing(true);
           }}
-          className="mt-2 text-primary underline flex items-center gap-1"
+          className="mt-2 text-primary-ink underline flex items-center gap-1"
         >
           <UserPlus className="w-4 h-4" aria-hidden="true" /> Asignar equipo
         </button>
       )}
       {!printable && editing && (
-        <fieldset className="mt-2 rounded-lg border border-secondary p-2 space-y-1">
+        <fieldset className="mt-2 rounded-lg border border-line p-2 space-y-1">
           <legend className="px-1 text-xs text-muted">¿Quién va a este servicio?</legend>
           {active.length === 0 && (
             <p className="text-xs">
               Primero agrega a tu equipo en{' '}
-              <button type="button" onClick={onGoToStaff} className="text-primary underline">
+              <button type="button" onClick={onGoToStaff} className="text-primary-ink underline">
                 Personal
               </button>
               .
@@ -227,10 +227,10 @@ function Team({ service, staff, onTeam, printable, onGoToStaff }) {
             </label>
           ))}
           <div className="flex gap-2 pt-1">
-            <button type="button" disabled={saving} onClick={save} className="px-3 py-1 rounded-lg bg-primary text-foreground font-semibold">
+            <button type="button" disabled={saving} onClick={save} className="btn-primary">
               {saving ? 'Guardando…' : 'Guardar equipo'}
             </button>
-            <button type="button" onClick={() => setEditing(false)} className="px-3 py-1 rounded-lg border border-secondary">
+            <button type="button" onClick={() => setEditing(false)} className="btn-secondary">
               Cancelar
             </button>
           </div>
@@ -246,7 +246,7 @@ function ServiceCard({ service, printable = false, setupMinutes, staff, onTravel
   const sheet = serviceSheet(o);
   return (
     <article
-      className={`rounded-lg border border-secondary p-4 space-y-3 bg-background ${printable ? 'break-inside-avoid' : 'shadow-md'}`}
+      className={`rounded-lg border border-line p-4 space-y-3 bg-background ${printable ? 'break-inside-avoid' : 'shadow-md'}`}
       aria-label={`Servicio ${orderCode(o.id)}`}
     >
       <header className="flex flex-wrap items-start gap-2">
@@ -281,7 +281,7 @@ function ServiceCard({ service, printable = false, setupMinutes, staff, onTravel
         </div>
         <div className="space-y-2">
           <div
-            className={`rounded-lg p-3 ${toCollect > 0 ? 'bg-amber-50 border border-amber-200 text-amber-900' : 'bg-green-50 border border-green-200 text-green-800'}`}
+            className={`rounded-lg p-3 ${toCollect > 0 ? 'bg-warning-soft border border-warning/30 text-warning' : 'bg-success-soft border border-success/30 text-success'}`}
           >
             <p className="flex items-center gap-1 font-semibold">
               <Wallet className="w-4 h-4" aria-hidden="true" />
@@ -296,7 +296,7 @@ function ServiceCard({ service, printable = false, setupMinutes, staff, onTravel
       </div>
 
       {o.notes && (
-        <p className="rounded-lg border-l-4 border-primary bg-primary/10 p-2 text-sm whitespace-pre-line">
+        <p className="rounded-lg border-l-4 border-primary bg-primary-soft p-2 text-sm whitespace-pre-line">
           <strong>Indicaciones del cliente:</strong> {o.notes}
         </p>
       )}
@@ -322,9 +322,9 @@ function ServiceCard({ service, printable = false, setupMinutes, staff, onTravel
       {service.returnables.length > 0 && (
         <p className="text-sm">
           <strong>Retirar después:</strong> {service.returnables.map((r) => `${r.quantity} ${r.name}`).join(', ')}
-          {o.pickupStatus === 'done' && <span className="ml-2 text-green-700">· Retirado completo</span>}
+          {o.pickupStatus === 'done' && <span className="ml-2 text-success">· Retirado completo</span>}
           {o.pickupStatus === 'missing' && (
-            <span className="ml-2 text-red-700">
+            <span className="ml-2 text-danger">
               · Faltó: {o.pickupNotes || 'algo'}
               {o.lossCharge > 0 && ` (cobrar ${formatPrice(o.lossCharge)})`}
             </span>
@@ -362,7 +362,7 @@ function Pickups({ pickups, onSave }) {
   };
 
   return (
-    <section className="rounded-lg border border-amber-300 bg-amber-50 p-4 space-y-3 text-amber-950" aria-label="Retiros pendientes">
+    <section className="rounded-lg border border-warning/30 bg-warning-soft p-4 space-y-3 text-warning" aria-label="Retiros pendientes">
       <h2 className="text-lg font-bold flex items-center gap-2">
         <PackageCheck className="w-5 h-5" aria-hidden="true" /> Retiros pendientes ({pickups.length})
       </h2>
@@ -394,10 +394,10 @@ function Pickups({ pickups, onSave }) {
                   <input type="number" min="0" inputMode="numeric" value={charge} onChange={(e) => setCharge(e.target.value)} className={`${box} w-full`} />
                 </label>
                 <div className="flex gap-2">
-                  <button type="submit" disabled={saving} className="px-3 py-2 rounded-lg bg-red-600 text-white font-semibold">
+                  <button type="submit" disabled={saving} className="btn-danger">
                     Guardar
                   </button>
-                  <button type="button" onClick={() => setOpen(null)} className="px-3 py-2 rounded-lg border border-secondary">
+                  <button type="button" onClick={() => setOpen(null)} className="btn-secondary">
                     Cancelar
                   </button>
                 </div>
@@ -408,7 +408,7 @@ function Pickups({ pickups, onSave }) {
                   type="button"
                   disabled={saving}
                   onClick={() => save(o, { pickupStatus: 'done', pickupNotes: '', lossCharge: 0 })}
-                  className="px-3 py-1.5 rounded-lg bg-green-700 text-white font-semibold"
+                  className="px-3 py-1.5 rounded-lg bg-success text-white font-semibold"
                 >
                   Retirado completo
                 </button>
@@ -419,7 +419,7 @@ function Pickups({ pickups, onSave }) {
                     setCharge('');
                     setOpen(o.id);
                   }}
-                  className="px-3 py-1.5 rounded-lg border border-red-300 text-red-800"
+                  className="btn-danger-ghost btn-sm"
                 >
                   Falta algo
                 </button>
@@ -452,7 +452,7 @@ function ServiceSettings({ settings, onSaved }) {
   };
 
   return (
-    <details className="rounded-lg border border-secondary p-3 print:hidden">
+    <details className="panel p-3 sm:p-3 print:hidden">
       <summary className="cursor-pointer font-semibold flex items-center gap-2">
         <Settings className="w-4 h-4" aria-hidden="true" /> Ajustes del servicio
         <span className="font-normal text-sm text-muted">
@@ -468,7 +468,7 @@ function ServiceSettings({ settings, onSaved }) {
           Máximo de personas por día (0 = sin límite)
           <input id="maxPeoplePerDay" type="number" min="0" max="100000" inputMode="numeric" value={max} onChange={(e) => setMax(e.target.value)} className={`${box} w-full`} />
         </label>
-        <button type="submit" disabled={saving} className="px-4 py-2 rounded-lg bg-primary font-semibold">
+        <button type="submit" disabled={saving} className="btn-primary">
           {saving ? 'Guardando…' : 'Guardar ajustes'}
         </button>
         <p className="sm:col-span-3 text-xs text-muted">
@@ -565,7 +565,7 @@ export default function AgendaAdmin({ orders, products, onOrderChange = () => {}
             ['Por cobrar en entregas', formatPrice(toCollect)],
             ['Avisos', alerts],
           ].map(([label, n]) => (
-            <div key={label} className={`rounded-lg shadow-md p-3 ${label === 'Avisos' && alerts > 0 ? 'bg-amber-50' : ''}`}>
+            <div key={label} className={`rounded-lg shadow-md p-3 ${label === 'Avisos' && alerts > 0 ? 'bg-warning-soft' : ''}`}>
               <p className="text-2xl font-bold">{n}</p>
               <p className="text-sm text-muted">{label}</p>
             </div>
@@ -577,7 +577,7 @@ export default function AgendaAdmin({ orders, products, onOrderChange = () => {}
         {days.map((d) => (
           <section key={d.date} className="space-y-3" aria-label={`Servicios del ${d.date}`}>
             <div className="flex flex-wrap items-center gap-3 border-b-2 border-primary pb-1">
-              <h2 className="text-xl font-headline font-bold flex-1 first-letter:uppercase">{formatLongDate(d.date)}</h2>
+              <h2 className="title-card text-xl flex-1 first-letter:uppercase">{formatLongDate(d.date)}</h2>
               <span className="text-sm flex items-center gap-1" title="Personas del día">
                 <Users className="w-4 h-4" aria-hidden="true" /> {d.people}
                 {d.maxPeople > 0 && <span className="text-muted">/ {d.maxPeople}</span>}
@@ -590,12 +590,12 @@ export default function AgendaAdmin({ orders, products, onOrderChange = () => {}
                   <Truck className="w-4 h-4" aria-hidden="true" /> {d.firstLeave.time}
                 </span>
               )}
-              <button type="button" onClick={() => setPrinting(d.services)} className="px-3 py-1.5 rounded-lg border border-secondary text-sm flex items-center gap-1">
+              <button type="button" onClick={() => setPrinting(d.services)} className="btn-secondary btn-sm">
                 <Printer className="w-4 h-4" /> Imprimir hojas del día
               </button>
             </div>
             {(d.shortages.length > 0 || d.overCapacity || d.conflicts.length > 0) && (
-              <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800" role="alert">
+              <div className="notice-danger text-sm" role="alert">
                 <p className="font-semibold flex items-center gap-1">
                   <AlertTriangle className="w-4 h-4" /> Ojo con este día:
                 </p>
@@ -622,7 +622,7 @@ export default function AgendaAdmin({ orders, products, onOrderChange = () => {}
               <div key={s.order.id} className="space-y-1">
                 <ServiceCard service={s} {...cardProps} />
                 <div className="text-right">
-                  <button type="button" onClick={() => setPrinting([s])} className="text-sm text-primary underline">
+                  <button type="button" onClick={() => setPrinting([s])} className="text-sm text-primary-ink underline">
                     Imprimir hoja del servicio
                   </button>
                 </div>

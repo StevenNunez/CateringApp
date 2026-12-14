@@ -7,7 +7,7 @@ import { serviceLabel } from '../shared/pricing';
 import { STAFF_ROLES, staffRoleLabel, staffSchedule, quickRanges, contactLinks } from '../shared/operations';
 import DateRangePicker from './DateRangePicker';
 
-const box = 'p-2 rounded-lg border border-secondary bg-background dark:bg-dark-background text-foreground dark:text-dark-foreground';
+const box = 'input';
 const EMPTY = { name: '', phone: '', role: 'waiter', active: true };
 
 /** Los servicios de una persona (en pantalla y en su hoja impresa). */
@@ -15,16 +15,16 @@ function PersonSchedule({ entry }) {
   const { staff: s, services } = entry;
   const links = contactLinks({ contactPhone: s.phone });
   return (
-    <article className="rounded-lg border border-secondary p-4 space-y-2 bg-background break-inside-avoid" aria-label={`Servicios de ${s.name}`}>
+    <article className="rounded-lg border border-line p-4 space-y-2 bg-surface break-inside-avoid" aria-label={`Servicios de ${s.name}`}>
       <header className="flex flex-wrap items-center gap-2">
         <h3 className="text-lg font-bold flex-1">
           {s.name} <span className="text-sm font-normal text-muted">· {staffRoleLabel(s.role)}</span>
         </h3>
         {s.phone && (
           <span className="text-sm flex items-center gap-2">
-            <Phone className="w-4 h-4 text-primary" aria-hidden="true" /> {s.phone}
+            <Phone className="w-4 h-4 text-primary-ink" aria-hidden="true" /> {s.phone}
             {links.whatsapp && (
-              <a href={links.whatsapp} target="_blank" rel="noreferrer" className="text-primary underline flex items-center gap-1 print:hidden">
+              <a href={links.whatsapp} target="_blank" rel="noreferrer" className="text-primary-ink underline flex items-center gap-1 print:hidden">
                 <MessageCircle className="w-4 h-4" aria-hidden="true" /> WhatsApp
               </a>
             )}
@@ -141,8 +141,8 @@ export default function StaffAdmin({ orders }) {
     <>
       <div className={`max-w-5xl mx-auto space-y-8 animate-fade-in ${printing ? 'print:hidden' : ''}`} aria-label="Personal">
         <section className="space-y-4">
-          <h2 className="text-2xl font-headline font-bold">Tu equipo</h2>
-          <form onSubmit={submit} className="grid sm:grid-cols-[1fr_12rem_10rem_auto] gap-3 items-end text-sm rounded-lg shadow-md p-4">
+          <h2 className="title-section">Tu equipo</h2>
+          <form onSubmit={submit} className="grid sm:grid-cols-[1fr_12rem_10rem_auto] gap-3 items-end text-sm card p-4">
             <label>
               Nombre
               <input id="staffName" required maxLength={80} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className={`${box} w-full`} />
@@ -162,7 +162,7 @@ export default function StaffAdmin({ orders }) {
               </select>
             </label>
             <div className="flex gap-2">
-              <button type="submit" disabled={saving} className="px-4 py-2 rounded-lg bg-primary font-semibold flex items-center gap-1">
+              <button type="submit" disabled={saving} className="btn-primary">
                 <Plus className="w-4 h-4" aria-hidden="true" /> {editingId ? 'Guardar' : 'Agregar'}
               </button>
               {editingId && (
@@ -172,7 +172,7 @@ export default function StaffAdmin({ orders }) {
                     setForm(EMPTY);
                     setEditingId(null);
                   }}
-                  className="px-3 py-2 rounded-lg border border-secondary"
+                  className="btn-secondary"
                 >
                   Cancelar
                 </button>
@@ -211,12 +211,12 @@ export default function StaffAdmin({ orders }) {
                       setForm({ name: s.name, phone: s.phone, role: s.role, active: s.active });
                       setEditingId(s.id);
                     }}
-                    className="p-2 rounded-lg border border-secondary"
+                    className="btn-secondary btn-icon"
                     aria-label={`Editar a ${s.name}`}
                   >
                     <Pencil className="w-4 h-4" />
                   </button>
-                  <button type="button" onClick={() => remove(s)} className="p-2 rounded-lg border border-red-200 text-red-700" aria-label={`Quitar a ${s.name}`}>
+                  <button type="button" onClick={() => remove(s)} className="btn-danger-ghost btn-icon" aria-label={`Quitar a ${s.name}`}>
                     <Trash2 className="w-4 h-4" />
                   </button>
                 </li>
@@ -227,9 +227,9 @@ export default function StaffAdmin({ orders }) {
 
         <section className="space-y-4">
           <div className="flex flex-wrap items-center gap-3">
-            <h2 className="text-2xl font-headline font-bold flex-1">Servicios de cada uno</h2>
+            <h2 className="title-section flex-1">Servicios de cada uno</h2>
             {schedule.length > 0 && (
-              <button type="button" onClick={() => setPrinting(schedule)} className="px-3 py-1.5 rounded-lg border border-secondary text-sm flex items-center gap-1">
+              <button type="button" onClick={() => setPrinting(schedule)} className="btn-secondary btn-sm">
                 <Printer className="w-4 h-4" aria-hidden="true" /> Imprimir hojas de todos
               </button>
             )}
@@ -242,7 +242,7 @@ export default function StaffAdmin({ orders }) {
               <div key={entry.staff.id} className="space-y-1">
                 <PersonSchedule entry={entry} />
                 <div className="text-right">
-                  <button type="button" onClick={() => setPrinting([entry])} className="text-sm text-primary underline">
+                  <button type="button" onClick={() => setPrinting([entry])} className="text-sm text-primary-ink underline">
                     Imprimir hoja de {entry.staff.name}
                   </button>
                 </div>

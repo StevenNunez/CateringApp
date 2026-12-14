@@ -5,22 +5,19 @@ import { toast } from 'react-toastify';
 import { UserPlus, MailCheck } from 'lucide-react';
 import { authErrorMessage } from '../utils/authErrors';
 
-const inputClass =
-  'mt-1 w-full p-3 border border-secondary dark:border-dark-secondary rounded-md bg-background dark:bg-dark-background text-foreground dark:text-dark-foreground focus:ring-primary dark:focus:ring-dark-primary focus:outline-none transition';
-const labelClass = 'block text-sm font-medium text-muted dark:text-dark-muted';
+const inputClass = 'input';
+const labelClass = 'label';
 
 function SubmitButton({ loading, loadingText, children }) {
   return (
     <button
       type="submit"
-      className={`w-full p-3 rounded-md font-medium text-foreground dark:text-dark-foreground transition transform hover:scale-105 ${
-        loading ? 'bg-gray-400 cursor-not-allowed' : 'bg-primary hover:bg-primary/90 dark:bg-dark-primary dark:hover:bg-dark-primary/90'
-      }`}
+      className="btn-primary w-full text-base"
       disabled={loading}
     >
       {loading ? (
         <span className="flex items-center justify-center">
-          <svg className="animate-spin h-5 w-5 mr-2 text-foreground dark:text-dark-foreground" viewBox="0 0 24 24">
+          <svg className="animate-spin h-5 w-5 mr-2 text-foreground" viewBox="0 0 24 24">
             <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
             <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8h8a8 8 0 01-8 8 8 8 0 01-8-8z"></path>
           </svg>
@@ -116,22 +113,22 @@ function RegisterForm() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center font-sans bg-background text-foreground dark:bg-dark-background dark:text-dark-foreground py-16">
-      <div className="bg-background dark:bg-dark-background rounded-lg shadow-lg p-8 w-full max-w-md">
+    <div className="min-h-[80vh] flex items-center justify-center px-4 py-12">
+      <div className="card p-6 sm:p-8 w-full max-w-md">
         <div className="flex items-center justify-center mb-6">
           {step === 'form' ? (
-            <UserPlus className="w-8 h-8 text-primary dark:text-dark-primary mr-2" />
+            <UserPlus className="w-8 h-8 text-primary-ink mr-2" />
           ) : (
-            <MailCheck className="w-8 h-8 text-primary dark:text-dark-primary mr-2" />
+            <MailCheck className="w-8 h-8 text-primary-ink mr-2" />
           )}
-          <h2 className="text-3xl font-headline font-bold">{step === 'form' ? 'Crear Cuenta' : 'Verifica tu correo'}</h2>
+          <h1 className="title-page">{step === 'form' ? 'Crear cuenta' : 'Verifica tu correo'}</h1>
         </div>
-        <p className="text-center text-muted dark:text-dark-muted mb-8">
+        <p className="text-center text-muted mb-8">
           {step === 'form'
             ? 'Únete para disfrutar de nuestro servicio de catering'
             : `Te enviamos un correo a ${email || 'tu correo'}: haz clic en el enlace, o ingresa aquí el código si el correo trae uno.`}
         </p>
-        {error && <p className="text-red-500 dark:text-red-400 text-center mb-6">{error}</p>}
+        {error && <p className="notice-danger text-center text-sm mb-6" role="alert">{error}</p>}
 
         {step === 'form' ? (
           <form onSubmit={handleRegister} className="space-y-6">
@@ -140,13 +137,13 @@ function RegisterForm() {
               <input type="text" id="name" value={name} onChange={(e) => setName(e.target.value)} className={inputClass} placeholder="Tu nombre" autoComplete="name" required />
             </div>
             <div>
-              <label htmlFor="email" className={labelClass}>Correo Electrónico</label>
+              <label htmlFor="email" className={labelClass}>Correo electrónico</label>
               <input type="email" id="email" value={email} onChange={(e) => setEmail(e.target.value)} className={inputClass} placeholder="tucorreo@ejemplo.com" autoComplete="email" required />
             </div>
             <div>
               <label htmlFor="password" className={labelClass}>Contraseña</label>
               <input type="password" id="password" value={password} onChange={(e) => setPassword(e.target.value)} className={inputClass} placeholder="••••••••" autoComplete="new-password" minLength={8} required />
-              <p className="mt-1 text-xs text-muted dark:text-dark-muted">Mínimo 8 caracteres, con mayúscula, minúscula y número.</p>
+              <p className="mt-1 text-xs text-muted">Mínimo 8 caracteres, con mayúscula, minúscula y número.</p>
             </div>
             <SubmitButton loading={loading} loadingText="Creando cuenta...">Registrarse</SubmitButton>
           </form>
@@ -154,7 +151,7 @@ function RegisterForm() {
           <form onSubmit={handleConfirm} className="space-y-6">
             {!location.state?.email && !email && (
               <div>
-                <label htmlFor="email" className={labelClass}>Correo Electrónico</label>
+                <label htmlFor="email" className={labelClass}>Correo electrónico</label>
                 <input type="email" id="email" value={email} onChange={(e) => setEmail(e.target.value)} className={inputClass} required />
               </div>
             )}
@@ -177,16 +174,16 @@ function RegisterForm() {
               type="button"
               onClick={handleResend}
               disabled={resending || !email}
-              className="w-full text-sm text-primary dark:text-dark-primary hover:underline disabled:opacity-50"
+              className="w-full text-sm link disabled:opacity-50"
             >
               {resending ? 'Enviando...' : '¿No te llegó? Reenviar código'}
             </button>
           </form>
         )}
 
-        <p className="text-center text-muted dark:text-dark-muted mt-6">
+        <p className="text-center text-muted mt-6">
           ¿Ya tienes cuenta?{' '}
-          <Link to="/login" className="text-primary dark:text-dark-primary hover:underline">
+          <Link to="/login" className="link">
             Inicia sesión
           </Link>
         </p>

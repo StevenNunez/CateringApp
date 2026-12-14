@@ -31,7 +31,7 @@ function ProductImage({ src, alt, className = '', size, fallback, ...rest }) {
       <div
         role="img"
         aria-label={alt || 'Producto sin imagen'}
-        className={`${className} flex items-center justify-center bg-gradient-to-br from-secondary to-primary/20 text-primary/70`}
+        className={`${className} flex items-center justify-center bg-gradient-to-br from-secondary to-primary/20 text-primary-ink/70`}
         {...rest}
       >
         <UtensilsCrossed className={small ? 'w-5 h-5' : 'w-12 h-12'} aria-hidden="true" />

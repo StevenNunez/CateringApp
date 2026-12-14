@@ -75,6 +75,12 @@ Se cambian en `supabase/schema.sql` (`delivery_slots`, `available_times`) y en `
 
 **Fechas:** `eventDate` es `"YYYY-MM-DD"`. Nunca uses `new Date("YYYY-MM-DD")`, porque lo interpreta en UTC y en Chile muestra el día anterior. Usa `parseLocalDate`, `formatDate` o `isSameDay` de `src/utils/format.js`.
 
+## Diseño
+
+Colores, tipografía y componentes (`.btn-primary`, `.card`, `.input`, `.price`…) están en
+`tailwind.config.js` y `src/index.css`. Las reglas de uso están en [docs/DESIGN.md](docs/DESIGN.md).
+Los datos de contacto y las redes sociales se cambian en `src/constants/contact.js`.
+
 ## Crear un administrador
 
 Agrega el correo a la lista `admin_emails` en `public.app_settings` (ver `docs/SUPABASE.md`, paso 4). La cuenta pasa a admin cuando confirma su correo.
