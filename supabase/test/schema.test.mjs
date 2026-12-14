@@ -492,7 +492,8 @@ test('máximo de personas por día: el día lleno no ofrece horarios y no se pue
       placeOrder(beto, { date, slot: '18:00', people: 10 }),
     ]);
     assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1);
-    assert.match(results.find((r) => r.status === 'rejected').reason.message, /ya está completo/);
+    // Según qué validación corra primero, el perdedor ve "día completo" u "horario ya no disponible"; ambas son correctas.
+    assert.match(results.find((r) => r.status === 'rejected').reason.message, /ya está completo|ya no está disponible/);
     assert.deepEqual((await rows(ana, 'select available_times($1) as t', [date]))[0].t, []);
     // Un pedido cancelado libera cupo.
     await admin.query(`update orders set status = 'Cancelled' where event_date = $1 and people_count = 10`, [date]);
