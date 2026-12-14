@@ -397,3 +397,42 @@ test('el admin no hace pedidos; menú a tu medida y garzones', async () => {
   // los platos del menú y los garzones no descuentan stock
   assert.deepEqual(await stocks(), before);
 });
+
+test('costos: solo el admin ve y edita ingredientes, recetas, garzones y gastos', async () => {
+  const chaufa = await product('Arroz Chaufa');
+  // clientes y anónimos no ven ni tocan nada
+  assert.equal((await rows(ana, 'select * from ingredients')).length, 0);
+  await denied(rows(ana, `insert into ingredients (name, unit, cost_per_unit) values ('Arroz', 'kg', 1690)`));
+  await denied(rows(null, 'select * from ingredients'));
+  assert.equal((await rows(ana, 'select * from cost_settings')).length, 0);
+  await assert.rejects(rows(ana, `select save_recipe($1, '[]')`, [chaufa.id]), /Solo el administrador/);
+  await denied(rows(ana, `insert into expenses (spent_on, description, amount) values (current_date, 'x', 1)`));
+
+  const [arroz] = await rows(jefa, `insert into ingredients (name, unit, cost_per_unit) values ('Arroz', 'kg', 1690) returning id`);
+  const [huevo] = await rows(jefa, `insert into ingredients (name, unit, cost_per_unit) values ('Huevo', 'un', 200) returning id`);
+  // el nombre no se repite (ni con otras mayúsculas o espacios)
+  await assert.rejects(rows(jefa, `insert into ingredients (name, unit) values (' arroz ', 'kg')`), /duplicate|unique/);
+  await assert.rejects(rows(jefa, `insert into ingredients (name, unit) values ('Sal', 'saco')`), /check/);
+
+  await rows(jefa, `select save_recipe($1, $2)`, [chaufa.id, JSON.stringify([
+    { ingredientId: arroz.id, quantity: 120 }, { ingredientId: huevo.id, quantity: 0.5 }, { ingredientId: huevo.id, quantity: 0.5 },
+  ])]);
+  let recipe = await rows(jefa, 'select ingredient_id, quantity from recipe_items where product_id = $1 order by quantity', [chaufa.id]);
+  assert.deepEqual(recipe.map((r) => Number(r.quantity)), [1, 120]); // el huevo repetido se suma
+  // cantidad inválida: no cambia nada (todo o nada)
+  await assert.rejects(rows(jefa, `select save_recipe($1, $2)`, [chaufa.id, JSON.stringify([{ ingredientId: arroz.id, quantity: 0 }])]), /check/);
+  assert.equal((await rows(jefa, 'select * from recipe_items where product_id = $1', [chaufa.id])).length, 2);
+  // borrar un ingrediente lo quita de las recetas
+  await rows(jefa, 'delete from ingredients where id = $1', [huevo.id]);
+  recipe = await rows(jefa, 'select ingredient_id from recipe_items where product_id = $1', [chaufa.id]);
+  assert.deepEqual(recipe.map((r) => r.ingredient_id), [arroz.id]);
+
+  await rows(jefa, 'update cost_settings set waiter_cost = 25000');
+  assert.equal((await rows(jefa, 'select waiter_cost from cost_settings'))[0].waiter_cost, 25000);
+  await rows(ana, 'update cost_settings set waiter_cost = 1'); // RLS: no afecta filas
+  assert.equal((await admin.query('select waiter_cost from cost_settings')).rows[0].waiter_cost, 25000);
+
+  await rows(jefa, `insert into expenses (spent_on, description, amount) values (current_date, 'Gas', 15000)`);
+  assert.equal((await rows(ana, 'select * from expenses')).length, 0);
+  assert.equal((await rows(jefa, 'select * from expenses')).length, 1);
+});

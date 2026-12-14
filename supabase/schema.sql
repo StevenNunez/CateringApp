@@ -638,3 +638,102 @@ do $$ begin
     grant select on public.payment_settings to service_role;
   end if;
 end $$;
+
+-- =====================================================================
+-- Costos del negocio: ingredientes, recetas, garzones y gastos
+-- =====================================================================
+-- Con esto el panel calcula la lista de compras (cuántos kilos de carne,
+-- papas, aceite... para los pedidos de unas fechas) y cuánto queda realmente
+-- de cada pedido después de ingredientes, garzones y gastos. Solo el admin lo ve.
+
+-- Ingredientes con su precio de compra: por kilo, por litro o por unidad.
+create table if not exists public.ingredients (
+  id uuid primary key default gen_random_uuid(),
+  name text not null check (length(trim(name)) between 1 and 80),
+  unit text not null check (unit in ('kg', 'l', 'un')),
+  cost_per_unit integer not null default 0 check (cost_per_unit between 0 and 100000000),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create unique index if not exists ingredients_name_key on public.ingredients (lower(trim(name)));
+drop trigger if exists ingredients_touch on public.ingredients;
+create trigger ingredients_touch before update on public.ingredients
+  for each row execute function public.touch_updated_at();
+
+-- Receta: cuánto lleva UNA porción del producto. En gramos si el ingrediente
+-- se compra por kilo, en ml si es por litro y en unidades si es por unidad.
+create table if not exists public.recipe_items (
+  product_id uuid not null references public.products (id) on delete cascade,
+  ingredient_id uuid not null references public.ingredients (id) on delete cascade,
+  quantity numeric(10, 3) not null check (quantity > 0 and quantity <= 100000),
+  primary key (product_id, ingredient_id)
+);
+create index if not exists recipe_items_ingredient_idx on public.recipe_items (ingredient_id);
+
+-- Lo que el negocio le paga a cada garzón por servicio (una sola fila).
+create table if not exists public.cost_settings (
+  id boolean primary key default true check (id),
+  waiter_cost integer not null default 0 check (waiter_cost between 0 and 10000000),
+  updated_at timestamptz not null default now()
+);
+insert into public.cost_settings (id) values (true) on conflict do nothing;
+drop trigger if exists cost_settings_touch on public.cost_settings;
+create trigger cost_settings_touch before update on public.cost_settings
+  for each row execute function public.touch_updated_at();
+
+-- Otros gastos (gas, transporte, arriendo, envases...) que se restan del periodo.
+create table if not exists public.expenses (
+  id uuid primary key default gen_random_uuid(),
+  spent_on date not null,
+  description text not null check (length(trim(description)) between 1 and 120),
+  amount integer not null check (amount between 1 and 1000000000),
+  created_at timestamptz not null default now()
+);
+create index if not exists expenses_spent_on_idx on public.expenses (spent_on);
+
+alter table public.ingredients enable row level security;
+alter table public.recipe_items enable row level security;
+alter table public.cost_settings enable row level security;
+alter table public.expenses enable row level security;
+revoke all on public.ingredients, public.recipe_items, public.cost_settings, public.expenses from anon, authenticated;
+grant select, insert, update, delete on public.ingredients, public.recipe_items, public.expenses to authenticated;
+grant select on public.cost_settings to authenticated;
+grant update (waiter_cost) on public.cost_settings to authenticated;
+
+drop policy if exists "admin gestiona ingredientes" on public.ingredients;
+create policy "admin gestiona ingredientes" on public.ingredients for all to authenticated
+  using (public.is_admin()) with check (public.is_admin());
+drop policy if exists "admin gestiona recetas" on public.recipe_items;
+create policy "admin gestiona recetas" on public.recipe_items for all to authenticated
+  using (public.is_admin()) with check (public.is_admin());
+drop policy if exists "admin ve costos" on public.cost_settings;
+create policy "admin ve costos" on public.cost_settings for select to authenticated using (public.is_admin());
+drop policy if exists "admin edita costos" on public.cost_settings;
+create policy "admin edita costos" on public.cost_settings for update to authenticated
+  using (public.is_admin()) with check (public.is_admin());
+drop policy if exists "admin gestiona gastos" on public.expenses;
+create policy "admin gestiona gastos" on public.expenses for all to authenticated
+  using (public.is_admin()) with check (public.is_admin());
+
+-- Reemplaza la receta de un producto de una vez (todo o nada).
+--   p_items: [{ "ingredientId": uuid, "quantity": 150 }]
+create or replace function public.save_recipe(p_product_id uuid, p_items jsonb)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_admin() then
+    raise exception 'Solo el administrador edita recetas' using errcode = '42501';
+  end if;
+  if jsonb_typeof(coalesce(p_items, '[]'::jsonb)) <> 'array' or jsonb_array_length(coalesce(p_items, '[]'::jsonb)) > 40 then
+    raise exception 'Receta inválida (máximo 40 ingredientes)' using errcode = '22023';
+  end if;
+  if not exists (select 1 from public.products where id = p_product_id) then
+    raise exception 'Producto no encontrado' using errcode = 'P0002';
+  end if;
+  delete from public.recipe_items where product_id = p_product_id;
+  insert into public.recipe_items (product_id, ingredient_id, quantity)
+  select p_product_id, (e ->> 'ingredientId')::uuid, sum((e ->> 'quantity')::numeric)
+  from jsonb_array_elements(coalesce(p_items, '[]'::jsonb)) e
+  group by (e ->> 'ingredientId')::uuid;
+end $$;
+revoke all on function public.save_recipe(uuid, jsonb) from public, anon;
+grant execute on function public.save_recipe(uuid, jsonb) to authenticated;

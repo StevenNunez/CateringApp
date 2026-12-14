@@ -25,6 +25,9 @@ import ProductImage from './ProductImage';
 import MenusAdmin from './MenusAdmin';
 import { illustrationFor } from '../utils/images';
 import PaymentSettingsAdmin from './PaymentSettingsAdmin';
+import ShoppingList from './ShoppingList';
+import FinanceAdmin from './FinanceAdmin';
+import CostsAdmin from './CostsAdmin';
 import { canCustomersPay } from '../shared/payments';
 import MenuItemsList from './MenuItemsList';
 import { serviceLabel, paymentSummary, DEPOSIT_PERCENT } from '../shared/pricing';
@@ -341,56 +344,35 @@ function AdminDashboard() {
         </div>
       )}
 
-      <div className="flex flex-wrap justify-center gap-4 mb-8">
-        <button
-          onClick={() => setActiveTab('products')}
-          className={`px-6 py-3 rounded-lg font-medium transition-all duration-300 shadow-md ${
-            activeTab === 'products'
-              ? 'bg-primary text-foreground dark:bg-dark-primary dark:text-dark-foreground'
-              : 'bg-secondary text-foreground dark:bg-dark-secondary dark:text-dark-foreground hover:bg-primary/80 dark:hover:bg-dark-primary/80'
-          }`}
-          aria-label="Ver productos"
-        >
-          Productos
-        </button>
-        <button
-          onClick={() => setActiveTab('menus')}
-          className={`px-6 py-3 rounded-lg font-medium transition-all duration-300 shadow-md ${
-            activeTab === 'menus'
-              ? 'bg-primary text-foreground dark:bg-dark-primary dark:text-dark-foreground'
-              : 'bg-secondary text-foreground dark:bg-dark-secondary dark:text-dark-foreground hover:bg-primary/80 dark:hover:bg-dark-primary/80'
-          }`}
-          aria-label="Ver menús"
-        >
-          Menús
-        </button>
-        <button
-          onClick={() => setActiveTab('payments')}
-          className={`px-6 py-3 rounded-lg font-medium transition-all duration-300 shadow-md ${
-            activeTab === 'payments'
-              ? 'bg-primary text-foreground dark:bg-dark-primary dark:text-dark-foreground'
-              : 'bg-secondary text-foreground dark:bg-dark-secondary dark:text-dark-foreground hover:bg-primary/80 dark:hover:bg-dark-primary/80'
-          }`}
-          aria-label="Ver datos de pago"
-        >
-          Pagos
-        </button>
-        <button
-          onClick={() => setActiveTab('orders')}
-          className={`px-6 py-3 rounded-lg font-medium transition-all duration-300 shadow-md ${
-            activeTab === 'orders'
-              ? 'bg-primary text-foreground dark:bg-dark-primary dark:text-dark-foreground'
-              : 'bg-secondary text-foreground dark:bg-dark-secondary dark:text-dark-foreground hover:bg-primary/80 dark:hover:bg-dark-primary/80'
-          }`}
-          aria-label="Ver pedidos"
-        >
-          Pedidos
-          {pendingCount > 0 && (
-            <span className="ml-2 inline-flex min-w-5 h-5 px-1 items-center justify-center rounded-full bg-red-600 text-white text-xs font-bold" aria-label={`${pendingCount} pendientes`}>
-              {pendingCount}
-            </span>
-          )}
-        </button>
+      <div className="flex flex-wrap justify-center gap-3 mb-8 print:hidden" aria-label="Secciones del panel">
+        {[
+          ['products', 'Productos', 'Ver productos'],
+          ['menus', 'Menús', 'Ver menús'],
+          ['orders', 'Pedidos', 'Ver pedidos'],
+          ['shopping', 'Compras', 'Ver lista de compras'],
+          ['finance', 'Finanzas', 'Ver finanzas'],
+          ['costs', 'Recetas y costos', 'Ver recetas y costos'],
+          ['payments', 'Pagos', 'Ver datos de pago'],
+        ].map(([id, label, aria]) => (
+          <button
+            key={id}
+            aria-pressed={activeTab === id}
+            onClick={() => setActiveTab(id)}
+            className={`px-5 py-3 rounded-lg font-medium transition-all duration-300 shadow-md ${
+              activeTab === id
+                ? 'bg-primary text-foreground dark:bg-dark-primary dark:text-dark-foreground'
+                : 'bg-secondary text-foreground dark:bg-dark-secondary dark:text-dark-foreground hover:bg-primary/80 dark:hover:bg-dark-primary/80'
+            }`}
+            aria-label={aria}
+          >
+            {label}
+            {id === 'orders' && pendingCount > 0 && (
+              <span className="ml-2 inline-flex min-w-5 h-5 px-1 items-center justify-center rounded-full bg-red-600 text-white text-xs font-bold" aria-label={`${pendingCount} pendientes`}>
+                {pendingCount}
+              </span>
+            )}
+          </button>
+        ))}
       </div>
 
       {activeTab === 'products' && (
@@ -1001,6 +983,12 @@ function AdminDashboard() {
       {activeTab === 'menus' && <MenusAdmin products={products} />}
 
       {activeTab === 'payments' && <PaymentSettingsAdmin onSaved={setPaySettings} />}
+
+      {activeTab === 'shopping' && <ShoppingList orders={orders} onGoToCosts={() => setActiveTab('costs')} />}
+
+      {activeTab === 'finance' && <FinanceAdmin orders={orders} onGoToCosts={() => setActiveTab('costs')} />}
+
+      {activeTab === 'costs' && <CostsAdmin products={products} />}
 
       {showDeleteConfirm && (
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">

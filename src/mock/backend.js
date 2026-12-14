@@ -5,6 +5,7 @@
 import { db, save, delay, currentUser } from './store';
 import { DELIVERY_SLOTS, MAX_ORDERS_PER_SLOT, MIN_LEAD_MINUTES } from '../shared/rules';
 import { nowInBusinessTz, slotToMinutes, isValidDateString } from '../shared/rules';
+import demoCosts from './costs.json';
 import { menuPricePerPerson, dueNow, amountDue, SERVICE_TYPES, CUSTOM_MIN_PEOPLE } from '../shared/pricing';
 
 export class ApiError extends Error {
@@ -317,6 +318,127 @@ export async function reportTransfer(orderId) {
   Object.assign(o, touch({ transferReportedAt: now }));
   save();
   return now;
+}
+
+// ---------- costos: ingredientes, recetas, garzones y gastos ----------
+/** Datos de ejemplo del demo (src/mock/costs.json), creados la primera vez. */
+function costs() {
+  const d = db();
+  if (!d.costs) {
+    const ingredients = demoCosts.ingredients.map(([name, unit, costPerUnit], i) => ({ id: `ing-${i + 1}`, name, unit, costPerUnit }));
+    const ingId = new Map(ingredients.map((i) => [i.name, i.id]));
+    const recipes = {};
+    d.products.forEach((p) => {
+      const r = demoCosts.recipes[p.name];
+      if (r) recipes[p.id] = r.map(([name, quantity]) => ({ ingredientId: ingId.get(name), quantity }));
+    });
+    d.costs = { ingredients, recipes, waiterCost: demoCosts.waiterCost, expenses: [] };
+    save();
+  }
+  return d.costs;
+}
+const sameName = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
+function validIngredient(input, exceptId) {
+  const name = (input.name || '').trim();
+  if (!name || name.length > 80) throw new ApiError('El nombre es obligatorio (máximo 80 caracteres)');
+  if (!['kg', 'l', 'un'].includes(input.unit)) throw new ApiError('Unidad inválida');
+  const cost = Math.round(Number(input.costPerUnit));
+  if (!Number.isFinite(cost) || cost < 0 || cost > 100000000) throw new ApiError('Precio inválido');
+  if (costs().ingredients.some((i) => i.id !== exceptId && sameName(i.name, name))) {
+    throw new ApiError('Ya existe un ingrediente con ese nombre', '23505');
+  }
+  return { name, unit: input.unit, costPerUnit: cost };
+}
+
+export async function listIngredients() {
+  await delay();
+  requireAdmin();
+  return clone(costs().ingredients).sort((a, b) => a.name.localeCompare(b.name, 'es'));
+}
+export async function createIngredient(input) {
+  await delay();
+  requireAdmin();
+  const ing = { id: `ing-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, ...validIngredient(input) };
+  costs().ingredients.push(ing);
+  save();
+  return clone(ing);
+}
+export async function updateIngredient(id, input) {
+  await delay();
+  requireAdmin();
+  const ing = costs().ingredients.find((i) => i.id === id);
+  if (!ing) throw new ApiError('No se encontró el registro o no tienes permiso para cambiarlo');
+  Object.assign(ing, validIngredient(input, id));
+  save();
+  return clone(ing);
+}
+export async function deleteIngredient(id) {
+  await delay();
+  requireAdmin();
+  const c = costs();
+  c.ingredients = c.ingredients.filter((i) => i.id !== id);
+  Object.keys(c.recipes).forEach((p) => (c.recipes[p] = c.recipes[p].filter((r) => r.ingredientId !== id)));
+  save();
+}
+export async function listRecipes() {
+  await delay();
+  requireAdmin();
+  const c = costs();
+  const products = new Set(db().products.map((p) => p.id));
+  return clone(Object.fromEntries(Object.entries(c.recipes).filter(([p, r]) => products.has(p) && r.length)));
+}
+export async function saveRecipe(productId, items) {
+  await delay();
+  requireAdmin();
+  if (!db().products.some((p) => p.id === productId)) throw new ApiError('Producto no encontrado');
+  if (!Array.isArray(items) || items.length > 40) throw new ApiError('Receta inválida (máximo 40 ingredientes)');
+  const ids = new Set(costs().ingredients.map((i) => i.id));
+  const merged = new Map();
+  items.forEach((i) => {
+    const q = Number(i.quantity);
+    if (!ids.has(i.ingredientId) || !(q > 0) || q > 100000) throw new ApiError('Cantidad inválida en la receta');
+    merged.set(i.ingredientId, (merged.get(i.ingredientId) || 0) + q);
+  });
+  costs().recipes[productId] = [...merged].map(([ingredientId, quantity]) => ({ ingredientId, quantity }));
+  save();
+}
+export async function getCostSettings() {
+  await delay();
+  requireAdmin();
+  return { waiterCost: costs().waiterCost };
+}
+export async function saveCostSettings({ waiterCost }) {
+  await delay();
+  requireAdmin();
+  const v = Math.round(Number(waiterCost));
+  if (!Number.isFinite(v) || v < 0 || v > 10000000) throw new ApiError('Monto inválido');
+  costs().waiterCost = v;
+  save();
+  return { waiterCost: v };
+}
+export async function listExpenses() {
+  await delay();
+  requireAdmin();
+  return clone(costs().expenses).sort((a, b) => b.spentOn.localeCompare(a.spentOn));
+}
+export async function createExpense(input) {
+  await delay();
+  requireAdmin();
+  const description = (input.description || '').trim();
+  const amount = Math.round(Number(input.amount));
+  if (!description || description.length > 120) throw new ApiError('Describe el gasto (máximo 120 caracteres)');
+  if (!(amount >= 1) || amount > 1000000000) throw new ApiError('Monto inválido');
+  if (!isValidDateString(input.spentOn)) throw new ApiError('Fecha inválida');
+  const e = { id: `exp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, spentOn: input.spentOn, description, amount };
+  costs().expenses.push(e);
+  save();
+  return clone(e);
+}
+export async function deleteExpense(id) {
+  await delay();
+  requireAdmin();
+  costs().expenses = costs().expenses.filter((e) => e.id !== id);
+  save();
 }
 
 // ---------- imágenes ----------

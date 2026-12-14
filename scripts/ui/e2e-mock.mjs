@@ -243,6 +243,43 @@ await run('Arma tu menú, garzones y admin', {}, [
     await form.getByRole('button', { name: 'Guardar datos de pago' }).click();
     await p.getByText('Datos de pago guardados').first().waitFor();
   }],
+  ['el admin ve qué comprar para los pedidos del día', async (p) => {
+    await p.getByRole('button', { name: 'Ver lista de compras' }).click();
+    await p.getByLabel('Hasta').fill(eventDate);
+    await p.getByLabel('Desde').fill(eventDate);
+    // menú a tu medida × 10 personas: 1½ arroz chaufa + 1 chicha morada, y 1 garzón
+    const row = (name) => p.locator('tr', { has: p.getByRole('cell', { name, exact: true }) });
+    for (const [name, qty] of [['Arroz', '1,8 kg'], ['Pollo', '1,5 kg'], ['Huevo', '15 un'], ['Maíz morado', '400 g']]) {
+      await row(name).getByText(qty, { exact: true }).waitFor({ timeout: 5000 });
+    }
+    await p.locator('li', { hasText: 'Chicha Morada' }).getByText('10 porciones').waitFor();
+    await p.getByRole('button', { name: 'Copiar lista' }).waitFor();
+  }],
+  ['el admin ve cuánto le queda realmente', async (p) => {
+    await p.getByRole('button', { name: 'Ver finanzas' }).click();
+    await p.getByLabel('Hasta').fill(eventDate);
+    await p.getByLabel('Desde').fill(eventDate);
+    await p.getByText('Te queda realmente').waitFor();
+    await p.getByText(`−${money(25000)}`, { exact: true }).waitFor(); // 1 garzón a $25.000
+    await p.getByLabel('Descripción').fill('Gas licuado');
+    await p.getByLabel('Monto').fill('15000');
+    await p.getByRole('button', { name: 'Agregar gasto' }).click();
+    await p.getByText('Gasto registrado').first().waitFor();
+  }],
+  ['el admin agrega un ingrediente y lo suma a una receta', async (p) => {
+    await p.getByRole('button', { name: 'Ver recetas y costos' }).click();
+    const form = p.locator('form[aria-label="Nuevo ingrediente"]');
+    await form.getByLabel('Nombre').fill('Ajo');
+    await form.getByLabel('Precio por kilo').fill('4990');
+    await form.getByRole('button', { name: 'Agregar' }).click();
+    await p.getByText('Ajo agregado').first().waitFor();
+    await p.getByRole('button', { name: /^Arroz Chaufa/ }).click();
+    const recipe = p.locator('[aria-label="Receta de Arroz Chaufa"]');
+    await recipe.getByLabel('Agregar ingrediente').selectOption({ label: 'Ajo (g)' });
+    await recipe.getByLabel('Cantidad de Ajo (g)').fill('5');
+    await recipe.getByRole('button', { name: 'Guardar receta' }).click();
+    await p.getByText('Receta de Arroz Chaufa guardada').first().waitFor();
+  }],
 ]);
 
 await run('Celular', { ...devices['iPhone 13'] }, [

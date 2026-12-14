@@ -10,7 +10,7 @@ function Footer() {
   const currentYear = new Date().getFullYear();
 
   return (
-    <footer className="bg-gradient-to-t from-primary/10 to-background text-foreground py-12 font-sans border-t border-secondary">
+    <footer className="bg-gradient-to-t from-primary/10 to-background text-foreground py-12 font-sans border-t border-secondary print:hidden">
       <div className="container mx-auto px-4">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-8 animate-fade-in">
     

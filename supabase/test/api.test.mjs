@@ -214,4 +214,41 @@ test('flujo completo de la app con supabase-js', async (t) => {
     const [o] = await api.listOrders();
     assert.ok(o.transferReportedAt);
   });
+
+  await t.test('costos: el admin arma recetas y ve la lista de compras; el cliente no ve nada', async () => {
+    const { shoppingList, finances } = await import('../../src/shared/operations.js');
+    actAs(cliente);
+    await assert.rejects(api.createIngredient({ name: 'Arroz', unit: 'kg', costPerUnit: 1690 }), /permiso/i);
+    assert.deepEqual(await api.listIngredients(), []);
+    assert.deepEqual(await api.listRecipes(), {});
+    await assert.rejects(api.saveRecipe(product.id, []), /No tienes permiso/);
+
+    actAs(jefa);
+    const pollo = await api.createIngredient({ name: ' Pollo ', unit: 'kg', costPerUnit: 5490 });
+    assert.deepEqual([pollo.name, pollo.unit, pollo.costPerUnit], ['Pollo', 'kg', 5490]);
+    await assert.rejects(api.createIngredient({ name: 'pollo', unit: 'kg', costPerUnit: 1 }), /Ya existe un ingrediente/);
+    const lechuga = await api.createIngredient({ name: 'Lechuga', unit: 'un', costPerUnit: 990 });
+    assert.equal((await api.updateIngredient(lechuga.id, { name: 'Lechuga', unit: 'un', costPerUnit: 1000 })).costPerUnit, 1000);
+    await api.saveRecipe(product.id, [{ ingredientId: pollo.id, quantity: 100 }, { ingredientId: lechuga.id, quantity: 0.25 }]);
+    const recipes = await api.listRecipes();
+    assert.deepEqual(recipes[product.id].map((r) => r.quantity).sort((a, b) => a - b), [0.25, 100]);
+
+    assert.deepEqual(await api.saveCostSettings({ waiterCost: 25000 }), { waiterCost: 25000 });
+    assert.deepEqual(await api.getCostSettings(), { waiterCost: 25000 });
+    const gasto = await api.createExpense({ spentOn: futureDate(1), description: ' Gas ', amount: 15000 });
+    assert.equal(gasto.description, 'Gas');
+    assert.equal((await api.listExpenses()).length, 1);
+
+    const ingredients = await api.listIngredients();
+    const orders = await api.listOrders();
+    const list = shoppingList({ orders, ingredients, recipes });
+    assert.ok(list.items.some((i) => i.name === 'Pollo' && i.quantity > 0) || list.withoutRecipe.length > 0);
+    const f = finances({ orders, ingredients, recipes, waiterCost: 25000, expenses: await api.listExpenses() });
+    assert.equal(f.otherCost, 15000);
+    assert.equal(f.revenue, orders.filter((o) => o.status !== 'Cancelled').reduce((s, o) => s + o.total, 0));
+
+    await api.deleteExpense(gasto.id);
+    await api.deleteIngredient(lechuga.id);
+    assert.equal((await api.listRecipes())[product.id].length, 1);
+  });
 });

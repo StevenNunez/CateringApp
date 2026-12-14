@@ -290,6 +290,91 @@ export async function reportTransfer(orderId) {
   return unwrap(await supabase.rpc('report_transfer', { p_order_id: orderId }));
 }
 
+// ---------- costos: ingredientes, recetas, garzones y gastos (solo admin) ----------
+const toIngredient = (r) => ({ id: r.id, name: r.name, unit: r.unit, costPerUnit: r.cost_per_unit });
+/** Como unwrap, pero un nombre repetido se explica en español. */
+const unwrapIngredient = (res) => {
+  if (res.error?.code === '23505') throw new ApiError('Ya existe un ingrediente con ese nombre', '23505');
+  return toIngredient(unwrap(res));
+};
+
+export async function listIngredients() {
+  return unwrap(await supabase.from('ingredients').select('*').order('name')).map(toIngredient);
+}
+
+/** input: { name, unit: 'kg'|'l'|'un', costPerUnit } */
+export async function createIngredient(input) {
+  return unwrapIngredient(
+    await supabase
+      .from('ingredients')
+      .insert({ name: input.name.trim(), unit: input.unit, cost_per_unit: Math.round(input.costPerUnit) })
+      .select()
+      .single()
+  );
+}
+
+export async function updateIngredient(id, input) {
+  return unwrapIngredient(
+    await supabase
+      .from('ingredients')
+      .update({ name: input.name.trim(), unit: input.unit, cost_per_unit: Math.round(input.costPerUnit) })
+      .eq('id', id)
+      .select()
+      .single()
+  );
+}
+
+export async function deleteIngredient(id) {
+  unwrap(await supabase.from('ingredients').delete().eq('id', id));
+}
+
+/** { [productId]: [{ ingredientId, quantity }] } (quantity por porción en g, ml o un). */
+export async function listRecipes() {
+  const rows = unwrap(await supabase.from('recipe_items').select('product_id, ingredient_id, quantity'));
+  const out = {};
+  rows.forEach((r) => (out[r.product_id] ||= []).push({ ingredientId: r.ingredient_id, quantity: Number(r.quantity) }));
+  return out;
+}
+
+export async function saveRecipe(productId, items) {
+  unwrap(await supabase.rpc('save_recipe', { p_product_id: productId, p_items: items }));
+}
+
+export async function getCostSettings() {
+  const row = unwrap(await supabase.from('cost_settings').select('waiter_cost').maybeSingle());
+  return { waiterCost: row?.waiter_cost || 0 };
+}
+
+export async function saveCostSettings({ waiterCost }) {
+  const row = unwrap(
+    await supabase.from('cost_settings').update({ waiter_cost: Math.round(waiterCost) }).eq('id', true).select('waiter_cost').single()
+  );
+  return { waiterCost: row.waiter_cost };
+}
+
+const toExpense = (r) => ({ id: r.id, spentOn: r.spent_on, description: r.description, amount: r.amount });
+
+export async function listExpenses() {
+  return unwrap(await supabase.from('expenses').select('*').order('spent_on', { ascending: false })).map(toExpense);
+}
+
+/** input: { spentOn: 'YYYY-MM-DD', description, amount } */
+export async function createExpense(input) {
+  return toExpense(
+    unwrap(
+      await supabase
+        .from('expenses')
+        .insert({ spent_on: input.spentOn, description: input.description.trim(), amount: Math.round(input.amount) })
+        .select()
+        .single()
+    )
+  );
+}
+
+export async function deleteExpense(id) {
+  unwrap(await supabase.from('expenses').delete().eq('id', id));
+}
+
 // ---------- imágenes ----------
 const IMAGE_TYPES = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;

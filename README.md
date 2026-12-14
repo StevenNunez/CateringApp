@@ -32,11 +32,12 @@ npm run test:ui:mock    # en otra terminal: recorre la app en un navegador (13 p
 
 | Comando | Qué prueba |
 |---|---|
+| `npm run test:unit` | Cuentas de la lista de compras y de la ganancia real (`src/shared/operations.js`). |
 | `npm run test:db` | `supabase/schema.sql` en un Postgres real: reglas de acceso (RLS), pedido atómico, stock, cupos por horario y concurrencia. Necesita `DATABASE_URL`. |
 | `npm run test:api` | La capa de datos de la app (`src/api/backend.js` con supabase-js) contra PostgREST, el motor de API de Supabase. Necesita `DATABASE_URL` y `POSTGREST_BIN`. |
 | `npm run test:ui:mock` | La interfaz completa en un navegador, en modo simulado. |
 
-GitHub Actions (`.github/workflows/ci.yml`) corre las tres en cada push.
+GitHub Actions (`.github/workflows/ci.yml`) corre todas en cada push.
 
 ## Estructura
 
@@ -85,6 +86,14 @@ Los correos de la cuenta los envía Supabase Auth con el SMTP configurado en el 
 ## Pagos
 
 Mercado Pago (Checkout Pro, Edge Function `payments`) y transferencia bancaria con los datos que el admin carga en **Panel → Pagos**. La configuración está en `docs/SUPABASE.md`, paso 6.
+
+## Compras y finanzas (admin)
+
+- **Recetas y costos**: ingredientes con su precio (por kilo, litro o unidad), la receta de cada plato (cuánto lleva una porción, en g, ml o unidades) y cuánto se le paga a cada garzón. Muestra el costo y lo que queda de cada plato.
+- **Compras**: para los pedidos de unas fechas (sin cancelados), qué comprar (kilos de carne, papas, aceite, arroz…) con costo aproximado, qué preparar (porciones por plato) y qué pedidos entran. Se puede copiar (para WhatsApp) o imprimir.
+- **Finanzas**: vendido, cobrado, ingredientes, garzones, otros gastos (gas, transporte…) y lo que **queda realmente**, en total y por pedido.
+
+Las cuentas están en `src/shared/operations.js` (mismas en la app real y en el demo; pruebas: `npm run test:unit`). Los costos usan los precios actuales de los ingredientes. Las tablas (`ingredients`, `recipe_items`, `cost_settings`, `expenses`) solo las ve el admin.
 
 ## Pedidos
 

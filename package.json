@@ -10,6 +10,7 @@
     "preview": "vite preview",
     "build:mock": "vite build --mode mock",
     "test:ui:mock": "node scripts/ui/e2e-mock.mjs",
+    "test:unit": "node --test src/shared/__tests__/*.test.mjs",
     "test:db": "node --test supabase/test/schema.test.mjs",
     "build:vercel": "node scripts/build-vercel.mjs",
     "test:api": "node --import ./supabase/test/use-test-client.mjs --test supabase/test/api.test.mjs"

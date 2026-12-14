@@ -30,6 +30,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci --no-audit --no-fund
+      - name: Cuentas de compras y finanzas
+        run: npm run test:unit
       - name: Esquema de Supabase (reglas de acceso y pedidos)
         run: npm run test:db
         env:

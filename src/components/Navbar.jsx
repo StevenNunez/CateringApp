@@ -119,7 +119,7 @@ function Navbar() {
 
   return (
     <>
-      <nav className="bg-background/95 backdrop-blur text-foreground px-4 py-3 border-b border-secondary shadow-sm sticky top-0 z-40">
+      <nav className="bg-background/95 backdrop-blur text-foreground px-4 py-3 border-b border-secondary shadow-sm sticky top-0 z-40 print:hidden">
         <div className="container mx-auto flex justify-between items-center gap-4">
           <Link
             to={user?.role === 'admin' ? '/admin' : '/'}
