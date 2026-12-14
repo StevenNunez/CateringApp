@@ -379,7 +379,7 @@ await run('Arma tu menú, garzones y admin', {}, [
     await p.goto(`${B}/products`);
     await p.getByRole('button', { name: 'Elegir el menú Almuerzo Peruano' }).click();
     await p.fill('#eventDate', eventDate);
-    await p.getByText('No quedan horarios para esa fecha. Prueba con otro día.').waitFor();
+    await p.getByText('No quedan horarios para esa fecha y ese número de personas. Prueba con otro día.').waitFor();
     await p.getByRole('button', { name: 'Cerrar pedido' }).click();
   }],
   ['después del evento, el admin registra el retiro de manteles con lo que faltó', async (p) => {

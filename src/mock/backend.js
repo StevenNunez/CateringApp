@@ -110,7 +110,7 @@ export async function deleteMenu(id) {
 }
 
 // ---------- horarios y pedidos ----------
-export async function getAvailableTimes(date) {
+export async function getAvailableTimes(date, people = 1) {
   await delay();
   requireUser();
   if (!isValidDateString(date)) throw new ApiError('Fecha inválida (YYYY-MM-DD)');
@@ -119,6 +119,8 @@ export async function getAvailableTimes(date) {
   if (dayPeopleLeft(date) === 0) return [];
   return DELIVERY_SLOTS.filter((slot) => {
     if ((db().slots[`${date}#${slot}`] || 0) >= MAX_ORDERS_PER_SLOT) return false;
+    const slotLeft = slotPeopleLeft(date, slot);
+    if (slotLeft !== null && slotLeft < Math.max(Math.round(people || 1), 1)) return false;
     if (date === today.date && slotToMinutes(slot) < today.minutes + MIN_LEAD_MINUTES) return false;
     return true;
   });
@@ -129,6 +131,16 @@ function dayPeopleLeft(date) {
   const max = costs().maxPeoplePerDay || 0;
   if (!max) return null;
   const used = db().orders.filter((o) => o.eventDate === date && o.status !== 'Cancelled').reduce((s, o) => s + o.peopleCount, 0);
+  return Math.max(max - used, 0);
+}
+
+/** Igual que slot_people_left: personas que aún caben en ese horario (null = sin límite). */
+function slotPeopleLeft(date, slot) {
+  const max = costs().maxPeoplePerSlot || 0;
+  if (!max) return null;
+  const used = db()
+    .orders.filter((o) => o.eventDate === date && o.deliveryTime === slot && o.status !== 'Cancelled')
+    .reduce((s, o) => s + o.peopleCount, 0);
   return Math.max(max - used, 0);
 }
 
@@ -153,7 +165,17 @@ async function createOrder(u, { menuId, menuName, serviceType, lines, pricePerPe
   if (addr.length < 5 || addr.length > 300) throw new ApiError('Dirección inválida');
   if (!['deposit', 'full'].includes(paymentPlan)) throw new ApiError('Forma de pago inválida');
   if (!Array.isArray(extras) || extras.length > 30) throw new ApiError('Extras inválidos');
-  if (!(await getAvailableTimes(eventDate)).includes(deliveryTime)) throw new ApiError('Ese horario ya no está disponible, elige otro');
+  if (!(await getAvailableTimes(eventDate, peopleCount)).includes(deliveryTime)) {
+    if (dayPeopleLeft(eventDate) === 0) throw new ApiError('Ese día ya está completo. Elige otra fecha.');
+    const slotLeft = slotPeopleLeft(eventDate, deliveryTime);
+    if (slotLeft !== null && peopleCount > slotLeft) {
+      if (slotLeft === costs().maxPeoplePerSlot) {
+        throw new ApiError(`Cada horario recibe hasta ${slotLeft} personas. Escríbenos para coordinar un evento más grande.`);
+      }
+      if (slotLeft > 0) throw new ApiError(`A esa hora solo podemos atender ${slotLeft} personas más. Elige otro horario.`);
+    }
+    throw new ApiError('Ese horario ya no está disponible, elige otro');
+  }
 
   const left = dayPeopleLeft(eventDate);
   if (left !== null && peopleCount > left) {
@@ -273,6 +295,18 @@ export async function updateOrderStatus(id, status) {
   requireAdmin();
   const o = db().orders.find((x) => x.id === id);
   if (!o) throw new ApiError('Pedido no encontrado');
+  if (o.status === status) return clone(o);
+  // Igual que el trigger orders_cancel: un cancelado no se reabre, y cancelar
+  // libera el horario y devuelve el stock de los extras.
+  if (o.status === 'Cancelled') throw new ApiError('Un pedido cancelado no se puede reabrir: el cliente debe hacer uno nuevo');
+  if (status === 'Cancelled') {
+    const key = `${o.eventDate}#${o.deliveryTime}`;
+    db().slots[key] = Math.max((db().slots[key] || 0) - 1, 0);
+    (o.extras || []).forEach((e) => {
+      const p = db().products.find((x) => x.id === e.productId);
+      if (p && usesStock({ ...p, category: e.category || p.category })) p.stock += e.quantity;
+    });
+  }
   Object.assign(o, touch({ status }));
   save();
   return clone(o);
@@ -458,14 +492,19 @@ export async function saveRecipe(productId, items) {
 }
 const costSettings = () => {
   const c = costs();
-  return { waiterCost: c.waiterCost, setupMinutes: c.setupMinutes ?? 30, maxPeoplePerDay: c.maxPeoplePerDay || 0 };
+  return {
+    waiterCost: c.waiterCost,
+    setupMinutes: c.setupMinutes ?? 30,
+    maxPeoplePerDay: c.maxPeoplePerDay || 0,
+    maxPeoplePerSlot: c.maxPeoplePerSlot || 0,
+  };
 };
 export async function getCostSettings() {
   await delay();
   requireAdmin();
   return costSettings();
 }
-export async function saveCostSettings({ waiterCost, setupMinutes, maxPeoplePerDay }) {
+export async function saveCostSettings({ waiterCost, setupMinutes, maxPeoplePerDay, maxPeoplePerSlot }) {
   await delay();
   requireAdmin();
   const next = {};
@@ -478,6 +517,7 @@ export async function saveCostSettings({ waiterCost, setupMinutes, maxPeoplePerD
   check('waiterCost', waiterCost, 10000000, 'Monto inválido');
   check('setupMinutes', setupMinutes, 600, 'Revisa los datos: montaje de 0 a 600 minutos y máximo de personas de 0 a 100.000');
   check('maxPeoplePerDay', maxPeoplePerDay, 100000, 'Revisa los datos: montaje de 0 a 600 minutos y máximo de personas de 0 a 100.000');
+  check('maxPeoplePerSlot', maxPeoplePerSlot, 100000, 'Revisa los datos: montaje de 0 a 600 minutos y máximo de personas de 0 a 100.000');
   Object.assign(costs(), next);
   save();
   return costSettings();

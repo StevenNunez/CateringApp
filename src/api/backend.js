@@ -181,8 +181,9 @@ export async function deleteMenu(id) {
 }
 
 // ---------- horarios y pedidos ----------
-export async function getAvailableTimes(date) {
-  return unwrap(await supabase.rpc('available_times', { p_date: date })) || [];
+/** Horarios libres para esa fecha y ese número de personas (cupo por horario). */
+export async function getAvailableTimes(date, people = 1) {
+  return unwrap(await supabase.rpc('available_times', { p_date: date, p_people: Math.max(1, Math.round(people || 1)) })) || [];
 }
 
 /**
@@ -380,21 +381,27 @@ export async function saveRecipe(productId, items) {
   unwrap(await supabase.rpc('save_recipe', { p_product_id: productId, p_items: items }));
 }
 
-const COST_COLUMNS = 'waiter_cost, setup_minutes, max_people_per_day';
+const COST_COLUMNS = 'waiter_cost, setup_minutes, max_people_per_day, max_people_per_slot';
 const toCostSettings = (r) => ({
   waiterCost: r?.waiter_cost || 0,
   setupMinutes: r?.setup_minutes ?? 30,
   maxPeoplePerDay: r?.max_people_per_day || 0,
+  maxPeoplePerSlot: r?.max_people_per_slot || 0,
 });
 
-/** { waiterCost, setupMinutes (llegar antes para montar), maxPeoplePerDay (0 = sin límite) } */
+/** { waiterCost, setupMinutes (llegar antes para montar), maxPeoplePerDay y maxPeoplePerSlot (0 = sin límite) } */
 export async function getCostSettings() {
   return toCostSettings(unwrap(await supabase.from('cost_settings').select(COST_COLUMNS).maybeSingle()));
 }
 
 /** Guarda solo las claves que vienen. */
-export async function saveCostSettings({ waiterCost, setupMinutes, maxPeoplePerDay }) {
-  const row = { waiter_cost: waiterCost, setup_minutes: setupMinutes, max_people_per_day: maxPeoplePerDay };
+export async function saveCostSettings({ waiterCost, setupMinutes, maxPeoplePerDay, maxPeoplePerSlot }) {
+  const row = {
+    waiter_cost: waiterCost,
+    setup_minutes: setupMinutes,
+    max_people_per_day: maxPeoplePerDay,
+    max_people_per_slot: maxPeoplePerSlot,
+  };
   Object.keys(row).forEach((k) => (row[k] === undefined ? delete row[k] : (row[k] = Math.round(row[k]))));
   return toCostSettings(
     unwrapCheck(

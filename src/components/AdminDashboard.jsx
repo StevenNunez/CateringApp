@@ -267,6 +267,14 @@ function AdminDashboard() {
   };
 
   const handleUpdateStatus = async (orderId, newStatus) => {
+    if (
+      newStatus === 'Cancelled' &&
+      !window.confirm(
+        'Al cancelar se libera el horario y vuelve el stock de los extras. Un pedido cancelado no se puede reabrir. ¿Cancelar el pedido?'
+      )
+    ) {
+      return;
+    }
     try {
       await updateOrderStatus(orderId, newStatus);
       setOrders((prev) =>
@@ -274,6 +282,10 @@ function AdminDashboard() {
           order.id === orderId ? { ...order, status: newStatus } : order
         )
       );
+      if (newStatus === 'Cancelled') {
+        // El stock de los extras volvió: recarga los productos para mostrarlo.
+        listProducts().then(setProducts).catch(() => {});
+      }
       toast.success(`Estado actualizado a ${getStatusText(newStatus)}`);
     } catch (error) {
       console.error('Error updating status:', error);
@@ -738,6 +750,8 @@ function AdminDashboard() {
                           <select
                             value={order.status || 'Pending'}
                             onChange={(e) => handleUpdateStatus(order.id, e.target.value)}
+                            disabled={order.status === 'Cancelled'}
+                            title={order.status === 'Cancelled' ? 'Un pedido cancelado no se puede reabrir' : undefined}
                             className="p-2 border border-secondary dark:border-dark-secondary rounded-lg bg-background dark:bg-dark-background text-foreground dark:text-dark-foreground focus:ring-2 focus:ring-primary dark:focus:ring-dark-primary"
                             aria-label={`Actualizar estado del pedido ${orderCode(order.id)}`}
                           >
@@ -827,180 +841,6 @@ function AdminDashboard() {
                         </div>
                       )}
                       <PaymentControls order={order} onSave={handleSavePayment} />
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-
-      {activeTab === 'orders' && (
-        <div className="animate-fade-in">
-          <h2 className="text-2xl font-headline font-bold mb-6">Pedidos</h2>
-          <div className="mb-8 bg-background dark:bg-dark-background rounded-lg shadow-lg p-6">
-            <div className="flex items-center gap-2 mb-4">
-              <CalendarIcon className="w-6 h-6 text-primary dark:text-dark-primary" />
-              <h3 className="text-lg font-headline font-semibold">Filtrar por Fecha</h3>
-            </div>
-            <Calendar
-              locale="es-CL"
-              onChange={setSelectedDate}
-              value={selectedDate}
-              className="rounded-lg shadow-md bg-background dark:bg-dark-background text-foreground dark:text-dark-foreground border-none"
-            />
-            <button
-              onClick={() => setSelectedDate(null)}
-              className="mt-4 px-6 py-3 bg-primary text-foreground dark:bg-dark-primary dark:text-dark-foreground rounded-lg hover:bg-primary/90 dark:hover:bg-dark-primary/90 transition-all duration-300 shadow-md"
-              aria-label="Mostrar todos los pedidos"
-            >
-              Mostrar Todos los Pedidos
-            </button>
-          </div>
-          {filteredOrders.length === 0 ? (
-            <div className="flex flex-col items-center justify-center text-center py-12">
-              <ShoppingCart className="w-16 h-16 text-muted dark:text-dark-muted mb-4" />
-              <p className="text-lg font-semibold text-foreground dark:text-dark-foreground">
-                No hay pedidos
-              </p>
-              <p className="text-muted dark:text-dark-muted">
-                {selectedDate
-                  ? 'No hay pedidos para esta fecha.'
-                  : 'No hay pedidos registrados.'}
-              </p>
-            </div>
-          ) : (
-            <div className="space-y-6">
-              <div className="bg-background dark:bg-dark-background rounded-lg shadow-lg p-6 overflow-x-auto">
-                <table className="w-full border-collapse">
-                  <thead>
-                    <tr className="bg-secondary dark:bg-dark-secondary">
-                      <th className="p-3 text-left text-muted dark:text-dark-muted font-medium">Pedido #</th>
-                      <th className="p-3 text-left text-muted dark:text-dark-muted font-medium">Cliente</th>
-                      <th className="p-3 text-left text-muted dark:text-dark-muted font-medium">Email</th>
-                      <th className="p-3 text-left text-muted dark:text-dark-muted font-medium">Fecha</th>
-                      <th className="p-3 text-left text-muted dark:text-dark-muted font-medium">Hora</th>
-                      <th className="p-3 text-left text-muted dark:text-dark-muted font-medium">Dirección</th>
-                      <th className="p-3 text-left text-muted dark:text-dark-muted font-medium">Menú</th>
-                      <th className="p-3 text-left text-muted dark:text-dark-muted font-medium">Personas</th>
-                      <th className="p-3 text-left text-muted dark:text-dark-muted font-medium">Total</th>
-                      <th className="p-3 text-left text-muted dark:text-dark-muted font-medium">Pago</th>
-                      <th className="p-3 text-left text-muted dark:text-dark-muted font-medium">Estado</th>
-                      <th className="p-3 text-left text-muted dark:text-dark-muted font-medium">Acciones</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredOrders.map((order) => (
-                      <tr
-                        key={order.id}
-                        className="border-b border-secondary dark:border-dark-secondary hover:bg-secondary/50 dark:hover:bg-dark-secondary/50 transition-colors"
-                      >
-                        <td className="p-3 font-mono text-sm" title={order.id}>{orderCode(order.id)}</td>
-                        <td className="p-3">{order.userName || 'Sin nombre'}</td>
-                        <td className="p-3">{order.userEmail || 'Sin email'}</td>
-                        <td className="p-3">{formatDate(order.eventDate)}</td>
-                        <td className="p-3">{order.deliveryTime || 'Sin hora'}</td>
-                        <td className="p-3">{order.address || 'Sin dirección'}</td>
-                        <td className="p-3">{order.menuName || '—'}</td>
-                        <td className="p-3">{order.peopleCount || 'N/A'}</td>
-                        <td className="p-3">{formatPrice(order.total)}</td>
-                        <td className="p-3 text-sm">
-                          {paymentSummary(order).label}
-                          {order.transferReportedAt && (
-                            <span className="block mt-1 text-xs font-semibold text-blue-700">Transferencia informada</span>
-                          )}
-                        </td>
-                        <td className="p-3">
-                          <span
-                            className={`px-2 py-1 text-xs font-medium text-white rounded-full ${getStatusColor(
-                              order.status
-                            )}`}
-                          >
-                            {getStatusText(order.status)}
-                          </span>
-                        </td>
-                        <td className="p-3">
-                          <select
-                            value={order.status || 'Pending'}
-                            onChange={(e) => handleUpdateStatus(order.id, e.target.value)}
-                            className="p-2 border border-secondary dark:border-dark-secondary rounded-lg bg-background dark:bg-dark-background text-foreground dark:text-dark-foreground focus:ring-2 focus:ring-primary dark:focus:ring-dark-primary"
-                            aria-label={`Actualizar estado del pedido ${orderCode(order.id)}`}
-                          >
-                            {statuses.map((status) => (
-                              <option key={status} value={status}>
-                                {getStatusText(status)}
-                              </option>
-                            ))}
-                          </select>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              {filteredOrders.map((order) => (
-                <div
-                  key={order.id}
-                  className="bg-background dark:bg-dark-background rounded-lg shadow-md p-6"
-                >
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                    <div>
-                      <h3 className="text-lg font-headline font-semibold mb-2">
-                        Pedido {orderCode(order.id)}
-                      </h3>
-                      <p className="text-muted dark:text-dark-muted">
-                        <span className="font-medium">Cliente:</span> {order.userName || 'Sin nombre'}
-                      </p>
-                      <p className="text-muted dark:text-dark-muted">
-                        <span className="font-medium">Email:</span> {order.userEmail || 'Sin email'}
-                      </p>
-                      <p className="text-muted dark:text-dark-muted">
-                        <span className="font-medium">Fecha:</span> {formatDate(order.eventDate)}
-                      </p>
-                      <p className="text-muted dark:text-dark-muted">
-                        <span className="font-medium">Hora de entrega:</span> {order.deliveryTime || 'Sin hora'}
-                      </p>
-                      <p className="text-muted dark:text-dark-muted">
-                        <span className="font-medium">Dirección:</span> {order.address || 'Sin dirección'}
-                      </p>
-                      <p className="text-muted dark:text-dark-muted">
-                        <span className="font-medium">Personas:</span> {order.peopleCount || 'No especificado'}
-                      </p>
-                      <p className="text-muted dark:text-dark-muted">
-                        <span className="font-medium">Estado:</span>{' '}
-                        <span className={`inline-block px-2 py-1 text-xs font-medium text-white rounded-full ${getStatusColor(order.status)}`}>
-                          {getStatusText(order.status)}
-                        </span>
-                      </p>
-                      <p className="font-semibold mt-2">
-                        Total: {formatPrice(order.total)}
-                      </p>
-                    </div>
-                    <div>
-                      <p className="font-semibold mb-2">Productos:</p>
-                      <ul className="space-y-2">
-                        {order.items && order.items.length > 0 ? (
-                          order.items.map((item, index) => (
-                            <li key={index} className="flex items-center gap-2">
-                              <ProductImage
-                                src={item.imageUrl}
-                                size="48x48"
-                                alt={item.name || 'Producto'}
-                                className="w-12 h-12 rounded-lg object-cover"
-                              />
-                              <div>
-                                <p className="text-foreground dark:text-dark-foreground">{item.name}</p>
-                                <p className="text-sm text-muted dark:text-dark-muted">
-                                  {formatPrice(item.price)} x {item.quantity}
-                                </p>
-                              </div>
-                            </li>
-                          ))
-                        ) : (
-                          <li className="text-muted dark:text-dark-muted">Sin productos</li>
-                        )}
-                      </ul>
                     </div>
                   </div>
                 </div>

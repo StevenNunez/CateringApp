@@ -139,6 +139,7 @@ test('flujo completo de la app con supabase-js', async (t) => {
   await t.test('cliente: horarios y errores del pedido llegan legibles', async () => {
     const times = await api.getAvailableTimes(futureDate(10));
     assert.deepEqual(times, ['10:00', '12:00', '14:00', '16:00', '18:00', '20:00']);
+    assert.deepEqual(await api.getAvailableTimes(futureDate(10), 40), times); // sin tope por horario
     const base = { menuId: menu.id, eventDate: futureDate(10), deliveryTime: '12:00', address: 'Av. Siempre Viva 742', peopleCount: 30, contactPhone: '+56 9 1111 2222' };
     await assert.rejects(api.placeOrder({ ...base, contactPhone: '' }), /teléfono de contacto/);
     await assert.rejects(api.placeOrder({ ...base, address: 'abc' }), /Dirección inválida/);
@@ -237,8 +238,8 @@ test('flujo completo de la app con supabase-js', async (t) => {
     const recipes = await api.listRecipes();
     assert.deepEqual(recipes[product.id].map((r) => r.quantity).sort((a, b) => a - b), [0.25, 100]);
 
-    assert.deepEqual(await api.saveCostSettings({ waiterCost: 25000 }), { waiterCost: 25000, setupMinutes: 30, maxPeoplePerDay: 0 });
-    assert.deepEqual(await api.getCostSettings(), { waiterCost: 25000, setupMinutes: 30, maxPeoplePerDay: 0 });
+    assert.deepEqual(await api.saveCostSettings({ waiterCost: 25000 }), { waiterCost: 25000, setupMinutes: 30, maxPeoplePerDay: 0, maxPeoplePerSlot: 0 });
+    assert.deepEqual(await api.getCostSettings(), { waiterCost: 25000, setupMinutes: 30, maxPeoplePerDay: 0, maxPeoplePerSlot: 0 });
     const gasto = await api.createExpense({ spentOn: futureDate(1), description: ' Gas ', amount: 15000 });
     assert.equal(gasto.description, 'Gas');
     assert.equal((await api.listExpenses()).length, 1);
@@ -270,7 +271,7 @@ test('flujo completo de la app con supabase-js', async (t) => {
     await assert.rejects(api.updateOrderService(order.id, { travelMinutes: 9999 }), /viaje de 0 a 600 minutos/);
     assert.deepEqual(
       await api.saveCostSettings({ setupMinutes: 45, maxPeoplePerDay: 200 }),
-      { waiterCost: 25000, setupMinutes: 45, maxPeoplePerDay: 200 }
+      { waiterCost: 25000, setupMinutes: 45, maxPeoplePerDay: 200, maxPeoplePerSlot: 0 }
     );
     await assert.rejects(api.saveCostSettings({ setupMinutes: -1 }), /montaje de 0 a 600/);
     await api.saveCostSettings({ maxPeoplePerDay: 0 });

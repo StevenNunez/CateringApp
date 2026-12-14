@@ -141,20 +141,27 @@ function CartModal({ isOpen, onClose }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, user]);
 
+  // Los horarios dependen de la fecha y de cuántas personas son (cada horario
+  // tiene un tope de personas). Si la hora elegida sigue libre, se mantiene.
+  const timesPeople = Math.min(Math.max(parseInt(cart?.peopleCount, 10) || 1, 1), 10000);
+  const timesDateRef = useRef('');
   useEffect(() => {
     let cancelled = false;
-    (async () => {
-      if (!eventDate || !user || user.role === 'admin' || !parseLocalDate(eventDate)) {
-        setAvailableTimes([]);
-        setDeliveryTime('');
-        return;
-      }
-      setLoadingTimes(true);
+    if (!eventDate || !user || user.role === 'admin' || !parseLocalDate(eventDate)) {
+      timesDateRef.current = '';
+      setAvailableTimes([]);
+      setDeliveryTime('');
+      return undefined;
+    }
+    const newDate = timesDateRef.current !== eventDate;
+    timesDateRef.current = eventDate;
+    if (newDate) setLoadingTimes(true);
+    const timer = setTimeout(async () => {
       try {
-        const times = await getAvailableTimes(eventDate);
+        const times = await getAvailableTimes(eventDate, timesPeople);
         if (cancelled) return;
         setAvailableTimes(times);
-        setDeliveryTime(times[0] || '');
+        setDeliveryTime((current) => (current && times.includes(current) ? current : times[0] || ''));
       } catch (error) {
         if (cancelled) return;
         handleApiError('Error al cargar horarios', error);
@@ -163,12 +170,13 @@ function CartModal({ isOpen, onClose }) {
       } finally {
         if (!cancelled) setLoadingTimes(false);
       }
-    })();
+    }, newDate ? 0 : 400);
     return () => {
       cancelled = true;
+      clearTimeout(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [eventDate, user]);
+  }, [eventDate, user, timesPeople]);
 
   // El menú del pedido: uno de la carta o el que armó el cliente.
   const menu = useMemo(() => {
@@ -656,7 +664,7 @@ function CartModal({ isOpen, onClose }) {
                   </div>
                   {eventDate && !loadingTimes && availableTimes.length === 0 && (
                     <p className="mt-1 text-sm text-amber-700" role="status">
-                      No quedan horarios para esa fecha. Prueba con otro día.
+                      No quedan horarios para esa fecha y ese número de personas. Prueba con otro día.
                     </p>
                   )}
                 </div>

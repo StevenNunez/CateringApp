@@ -219,8 +219,10 @@ returns text[] language sql immutable as $$
   select array['10:00', '12:00', '14:00', '16:00', '18:00', '20:00'];
 $$;
 
--- Horarios con cupo para una fecha (máx. 2 pedidos por horario; hoy, con 2 h de anticipación).
-create or replace function public.available_times(p_date date)
+-- Horarios con cupo para una fecha y un número de personas: máx. 2 pedidos por
+-- horario, máx. de personas por horario (si está fijado) y, hoy, 2 h de anticipación.
+drop function if exists public.available_times(date);
+create or replace function public.available_times(p_date date, p_people int default 1)
 returns text[] language plpgsql stable security definer set search_path = public as $$
 declare
   local_now timestamp := now() at time zone 'America/Santiago';
@@ -243,6 +245,10 @@ begin
   foreach slot in array public.delivery_slots() loop
     select count into taken from public.slot_bookings where event_date = p_date and delivery_time = slot;
     if coalesce(taken, 0) >= 2 then continue; end if;
+    -- El pedido completo tiene que caber en el horario.
+    if coalesce(public.slot_people_left(p_date, slot), 2147483647) < greatest(coalesce(p_people, 1), 1) then
+      continue;
+    end if;
     if p_date = today and split_part(slot, ':', 1)::int * 60 + split_part(slot, ':', 2)::int < now_minutes + 120 then
       continue;
     end if;
@@ -290,6 +296,7 @@ declare
   phone text := trim(coalesce(p_contact_phone, ''));
   note text := nullif(trim(coalesce(p_notes, '')), '');
   day_left int;
+  slot_left int;
 begin
   if length(regexp_replace(phone, '\D', '', 'g')) not between 8 and 15 or length(phone) > 30 then
     raise exception 'Escribe un teléfono de contacto válido (ej: +56 9 1234 5678)';
@@ -306,7 +313,18 @@ begin
   if jsonb_typeof(p_extras) <> 'array' or jsonb_array_length(p_extras) > 30 then
     raise exception 'Extras inválidos';
   end if;
-  if not (p_delivery_time = any (public.available_times(p_event_date))) then
+  if not (p_delivery_time = any (public.available_times(p_event_date, p_people_count))) then
+    if public.day_people_left(p_event_date) = 0 then
+      raise exception 'Ese día ya está completo. Elige otra fecha.';
+    end if;
+    slot_left := public.slot_people_left(p_event_date, p_delivery_time);
+    if slot_left is not null and p_people_count > slot_left then
+      if slot_left = (select max_people_per_slot from public.cost_settings where id) then
+        raise exception 'Cada horario recibe hasta % personas. Escríbenos para coordinar un evento más grande.', slot_left;
+      elsif slot_left > 0 then
+        raise exception 'A esa hora solo podemos atender % personas más. Elige otro horario.', slot_left;
+      end if;
+    end if;
     raise exception 'Ese horario ya no está disponible, elige otro';
   end if;
 
@@ -316,6 +334,12 @@ begin
   on conflict (event_date, delivery_time) do update set count = s.count + 1
   where s.count < 2;
   if not found then raise exception 'Ese horario se acaba de llenar, elige otro'; end if;
+  -- Personas por horario: la fila del horario quedó bloqueada arriba, así que
+  -- dos pedidos a la misma hora se revisan uno después del otro.
+  slot_left := public.slot_people_left(p_event_date, p_delivery_time);
+  if slot_left is not null and p_people_count > slot_left then
+    raise exception 'Ese horario se acaba de llenar, elige otro';
+  end if;
 
   -- Máximo de personas por día (Panel → Agenda → Ajustes). El bloqueo por
   -- fecha evita que dos pedidos simultáneos pasen el límite.
@@ -507,8 +531,8 @@ revoke all on function public.create_order_internal(uuid, uuid, text, text, json
   from public, anon, authenticated;
 revoke all on function public.require_customer() from public, anon;
 grant execute on function public.menu_price_per_person(uuid) to anon, authenticated;
-revoke all on function public.available_times(date) from public, anon;
-grant execute on function public.available_times(date) to authenticated;
+revoke all on function public.available_times(date, int) from public, anon;
+grant execute on function public.available_times(date, int) to authenticated;
 
 drop policy if exists "perfil propio o admin" on public.profiles;
 create policy "perfil propio o admin" on public.profiles for select to authenticated
@@ -821,7 +845,12 @@ exception when duplicate_object then null; end $$;
 do $$ begin
   alter table public.cost_settings add constraint cost_settings_max_people_check check (max_people_per_day between 0 and 100000);
 exception when duplicate_object then null; end $$;
-grant update (waiter_cost, setup_minutes, max_people_per_day) on public.cost_settings to authenticated;
+-- Máximo de personas por horario de entrega (0 = sin límite).
+alter table public.cost_settings add column if not exists max_people_per_slot integer not null default 0;
+do $$ begin
+  alter table public.cost_settings add constraint cost_settings_max_people_slot_check check (max_people_per_slot between 0 and 100000);
+exception when duplicate_object then null; end $$;
+grant update (waiter_cost, setup_minutes, max_people_per_day, max_people_per_slot) on public.cost_settings to authenticated;
 
 -- Personas que el día p_date todavía se pueden atender (null = sin límite).
 create or replace function public.day_people_left(p_date date)
@@ -833,6 +862,62 @@ returns int language sql stable security definer set search_path = public as $$
   from public.cost_settings s where s.id;
 $$;
 revoke all on function public.day_people_left(date) from public, anon, authenticated;
+
+-- Personas que todavía caben en un horario de p_date (null = sin límite).
+create or replace function public.slot_people_left(p_date date, p_slot text)
+returns int language sql stable security definer set search_path = public as $$
+  select case when s.max_people_per_slot = 0 then null
+              else greatest(s.max_people_per_slot - coalesce((
+                select sum(o.people_count) from public.orders o
+                where o.event_date = p_date and o.delivery_time = p_slot and o.status <> 'Cancelled'), 0), 0)::int end
+  from public.cost_settings s where s.id;
+$$;
+revoke all on function public.slot_people_left(date, text) from public, anon, authenticated;
+
+-- =====================================================================
+-- Cancelar un pedido libera su horario y devuelve el stock de sus extras
+-- =====================================================================
+-- Garzones, vajilla y montaje no usan stock, así que no se devuelven. Un pedido
+-- cancelado no se reabre: su horario ya pudo tomarlo otro cliente.
+create or replace function public.orders_release_on_cancel()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare
+  extra record;
+begin
+  if new.status is not distinct from old.status then return new; end if;
+  if old.status = 'Cancelled' then
+    raise exception 'Un pedido cancelado no se puede reabrir: el cliente debe hacer uno nuevo';
+  end if;
+  if new.status <> 'Cancelled' then return new; end if;
+
+  update public.slot_bookings set count = greatest(count - 1, 0)
+  where event_date = old.event_date and delivery_time = old.delivery_time;
+
+  for extra in
+    select p.id, sum((e ->> 'quantity')::int) as quantity
+    from jsonb_array_elements(coalesce(old.extras, '[]'::jsonb)) e
+    join public.products p on p.id = (e ->> 'productId')::uuid
+    where coalesce(e ->> 'category', p.category) not in ('Service', 'Tableware', 'Rental')
+    group by p.id
+    order by p.id
+  loop
+    update public.products set stock = stock + extra.quantity where id = extra.id;
+  end loop;
+  return new;
+end $$;
+revoke all on function public.orders_release_on_cancel() from public, anon, authenticated;
+drop trigger if exists orders_cancel on public.orders;
+create trigger orders_cancel before update of status on public.orders
+  for each row execute function public.orders_release_on_cancel();
+
+-- Corrige los cupos de pedidos cancelados antes de este cambio: cada horario
+-- cuenta solo sus pedidos no cancelados.
+update public.slot_bookings s set count = coalesce((
+  select count(*) from public.orders o
+  where o.event_date = s.event_date and o.delivery_time = s.delivery_time and o.status <> 'Cancelled'), 0)
+where s.count is distinct from coalesce((
+  select count(*) from public.orders o
+  where o.event_date = s.event_date and o.delivery_time = s.delivery_time and o.status <> 'Cancelled'), 0);
 
 -- Equipo del negocio y quién va a cada servicio. Solo el admin lo ve.
 create table if not exists public.staff (

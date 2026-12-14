@@ -432,17 +432,22 @@ function Pickups({ pickups, onSave }) {
   );
 }
 
-/** Minutos para montar y máximo de personas por día. */
+/** Minutos para montar y máximo de personas por día y por horario. */
 function ServiceSettings({ settings, onSaved }) {
   const [setup, setSetup] = useState(String(settings.setupMinutes));
   const [max, setMax] = useState(String(settings.maxPeoplePerDay));
+  const [maxSlot, setMaxSlot] = useState(String(settings.maxPeoplePerSlot || 0));
   const [saving, setSaving] = useState(false);
 
   const submit = async (e) => {
     e.preventDefault();
     setSaving(true);
     try {
-      onSaved(await saveCostSettings({ setupMinutes: Number(setup) || 0, maxPeoplePerDay: Number(max) || 0 }));
+      onSaved(await saveCostSettings({
+          setupMinutes: Number(setup) || 0,
+          maxPeoplePerDay: Number(max) || 0,
+          maxPeoplePerSlot: Number(maxSlot) || 0,
+        }));
       toast.success('Ajustes guardados');
     } catch (err) {
       toast.error(err.message || 'No se pudo guardar');
@@ -456,10 +461,11 @@ function ServiceSettings({ settings, onSaved }) {
       <summary className="cursor-pointer font-semibold flex items-center gap-2">
         <Settings className="w-4 h-4" aria-hidden="true" /> Ajustes del servicio
         <span className="font-normal text-sm text-muted">
-          · llegar {settings.setupMinutes} min antes · {settings.maxPeoplePerDay ? `máx. ${settings.maxPeoplePerDay} personas por día` : 'sin límite de personas por día'}
+          · llegar {settings.setupMinutes} min antes · {settings.maxPeoplePerDay ? `máx. ${settings.maxPeoplePerDay} personas por día` : 'sin límite de personas por día'} ·{' '}
+          {settings.maxPeoplePerSlot ? `máx. ${settings.maxPeoplePerSlot} por horario` : 'sin límite por horario'}
         </span>
       </summary>
-      <form onSubmit={submit} className="grid sm:grid-cols-[1fr_1fr_auto] gap-3 pt-3 items-end text-sm">
+      <form onSubmit={submit} className="grid sm:grid-cols-[1fr_1fr_1fr_auto] gap-3 pt-3 items-end text-sm">
         <label>
           Minutos para montar (llegar antes de la hora de entrega)
           <input id="setupMinutes" type="number" min="0" max="600" inputMode="numeric" value={setup} onChange={(e) => setSetup(e.target.value)} className={`${box} w-full`} />
@@ -468,11 +474,16 @@ function ServiceSettings({ settings, onSaved }) {
           Máximo de personas por día (0 = sin límite)
           <input id="maxPeoplePerDay" type="number" min="0" max="100000" inputMode="numeric" value={max} onChange={(e) => setMax(e.target.value)} className={`${box} w-full`} />
         </label>
+        <label>
+          Máximo de personas por horario (0 = sin límite)
+          <input id="maxPeoplePerSlot" type="number" min="0" max="100000" inputMode="numeric" value={maxSlot} onChange={(e) => setMaxSlot(e.target.value)} className={`${box} w-full`} />
+        </label>
         <button type="submit" disabled={saving} className="px-4 py-2 rounded-lg bg-primary font-semibold">
           {saving ? 'Guardando…' : 'Guardar ajustes'}
         </button>
-        <p className="sm:col-span-3 text-xs text-muted">
-          Con un máximo, cuando un día se llena los clientes ya no pueden elegirlo, y un pedido que lo pase se rechaza con un aviso.
+        <p className="sm:col-span-4 text-xs text-muted">
+          Con un máximo, cuando un día o un horario se llena los clientes ya no pueden elegirlo, y un pedido que lo pase se rechaza con un aviso.
+          Cada horario recibe además hasta 2 pedidos. Al cancelar un pedido se libera su horario y vuelve el stock de sus extras.
         </p>
       </form>
     </details>
@@ -486,7 +497,7 @@ export default function AgendaAdmin({ orders, products, onOrderChange = () => {}
     return { from: r.from, to: r.to };
   });
   const [printing, setPrinting] = useState(null); // lista de servicios a imprimir
-  const [settings, setSettings] = useState({ setupMinutes: 30, maxPeoplePerDay: 0 });
+  const [settings, setSettings] = useState({ setupMinutes: 30, maxPeoplePerDay: 0, maxPeoplePerSlot: 0 });
   const [staff, setStaff] = useState([]);
   const [assignments, setAssignments] = useState({});
 
@@ -554,7 +565,7 @@ export default function AgendaAdmin({ orders, products, onOrderChange = () => {}
       <div className={`max-w-5xl mx-auto space-y-6 animate-fade-in ${printing ? 'print:hidden' : ''}`} aria-label="Agenda de servicios">
         <Pickups pickups={pickups} onSave={(o, v) => onPickup(o, v).catch(() => {})} />
 
-        <ServiceSettings key={`${settings.setupMinutes}-${settings.maxPeoplePerDay}`} settings={settings} onSaved={setSettings} />
+        <ServiceSettings key={`${settings.setupMinutes}-${settings.maxPeoplePerDay}-${settings.maxPeoplePerSlot}`} settings={settings} onSaved={setSettings} />
 
         <DateRangePicker value={range} onChange={setRange} />
 
