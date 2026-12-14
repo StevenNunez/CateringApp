@@ -129,6 +129,11 @@ await run('Escritorio', { viewport: { width: 1366, height: 850 } }, [
     await p.locator('#deliveryTime option:nth-child(2)').waitFor({ state: 'attached' });
     await p.selectOption('#deliveryTime', { index: 1 });
     await p.fill('#address', 'Av. Providencia 1234, Santiago');
+    await p.fill('#contactPhone', '12');
+    await p.getByRole('button', { name: 'Confirmar pedido' }).click();
+    await p.getByText('Escribe un teléfono válido, ej: +56 9 1234 5678.').waitFor();
+    await p.fill('#contactPhone', '+56 9 8765 4321');
+    await p.fill('#notes', 'Una persona celíaca. Recibe Marta en conserjería.');
     await p.getByRole('button', { name: 'Confirmar pedido' }).click();
     await p.waitForURL(/\/orders$/);
     const card = p.locator('[aria-label^="Pedido #"]').first();
@@ -229,6 +234,8 @@ await run('Arma tu menú, garzones y admin', {}, [
     await p.locator('#deliveryTime option[value="14:00"]').waitFor({ state: 'attached' });
     await p.selectOption('#deliveryTime', '14:00');
     await p.fill('#address', 'Av. Apoquindo 3000, Las Condes');
+    await p.fill('#contactPhone', '9 1234 5678');
+    await p.fill('#notes', 'Montar a las 13:30 en la sala 2.');
     await modal.getByRole('button', { name: 'Confirmar pedido' }).click();
     await p.waitForURL(/\/orders$/);
     const card = p.locator('[aria-label^="Pedido #"]').first();
@@ -260,6 +267,22 @@ await run('Arma tu menú, garzones y admin', {}, [
     await form.getByLabel('RUT del titular').fill('12.345.678-5');
     await form.getByRole('button', { name: 'Guardar datos de pago' }).click();
     await p.getByText('Datos de pago guardados').first().waitFor();
+  }],
+  ['el admin ve en la agenda todo lo del servicio: contacto, qué llevar, qué cobrar y avisos', async (p) => {
+    await p.goto(`${B}/admin`);
+    await p.getByRole('button', { name: 'Ver agenda de servicios', pressed: true }).waitFor(); // es la pestaña inicial
+    await p.getByLabel('Hasta').fill(eventDate);
+    await p.getByLabel('Desde').fill(eventDate);
+    const card = p.locator('article[aria-label^="Servicio #"]').first();
+    await card.getByText('9 1234 5678').waitFor();
+    if ((await card.getByRole('link', { name: 'WhatsApp' }).getAttribute('href')) !== 'https://wa.me/56912345678') throw new Error('enlace de WhatsApp mal armado');
+    await card.getByText('Montar a las 13:30 en la sala 2.').waitFor();
+    await card.getByText(`Cobrar en la entrega: ${money(15000 * 10 + 35000 + 15000 + 8000)}`).waitFor();
+    await card.getByText('Sin abono pagado').waitFor();
+    await card.locator('li', { hasText: 'Desechables' }).getByText('10', { exact: true }).waitFor();
+    await card.locator('li', { hasText: 'Mantel' }).getByText('2', { exact: true }).waitFor();
+    await card.locator('li', { hasText: 'Arroz Chaufa' }).getByText('15 porc.').waitFor();
+    await p.getByRole('button', { name: 'Imprimir hojas del día' }).waitFor();
   }],
   ['el admin ve qué comprar para los pedidos del día', async (p) => {
     await p.getByRole('button', { name: 'Ver lista de compras' }).click();

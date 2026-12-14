@@ -28,6 +28,7 @@ import PaymentSettingsAdmin from './PaymentSettingsAdmin';
 import ShoppingList from './ShoppingList';
 import FinanceAdmin from './FinanceAdmin';
 import CostsAdmin from './CostsAdmin';
+import AgendaAdmin from './AgendaAdmin';
 import ServingLine from './ServingLine';
 import { canCustomersPay } from '../shared/payments';
 import { usesStock } from '../shared/catalog';
@@ -108,7 +109,7 @@ function AdminDashboard() {
   const { user } = useContext(AuthContext);
   const [products, setProducts] = useState([]);
   const [orders, setOrders] = useState([]);
-  const [activeTab, setActiveTab] = useState('products');
+  const [activeTab, setActiveTab] = useState('agenda');
   const [paySettings, setPaySettings] = useState(null);
 
   useEffect(() => {
@@ -327,7 +328,7 @@ function AdminDashboard() {
 
   return (
     <div className="container mx-auto px-4 py-16 font-sans bg-background text-foreground dark:bg-dark-background dark:text-dark-foreground">
-      <h1 className="text-4xl font-headline font-bold text-center mb-12">Panel de Administración</h1>
+      <h1 className="text-4xl font-headline font-bold text-center mb-12 print:hidden">Panel de Administración</h1>
       {error && (
         <div className="mb-6 p-4 bg-red-100 dark:bg-red-900/50 text-red-500 dark:text-red-400 rounded-lg text-center animate-fade-in">
           {error}
@@ -335,7 +336,7 @@ function AdminDashboard() {
       )}
 
       {paySettings && !canCustomersPay(paySettings) && (
-        <div className="max-w-3xl mx-auto mb-6 p-4 rounded-lg border border-red-200 bg-red-50 text-red-800 flex flex-col sm:flex-row items-center gap-3" role="alert">
+        <div className="print:hidden max-w-3xl mx-auto mb-6 p-4 rounded-lg border border-red-200 bg-red-50 text-red-800 flex flex-col sm:flex-row items-center gap-3" role="alert">
           <p className="flex-1 text-sm">
             <strong>Tus clientes todavía no pueden pagar.</strong> Completa los datos de transferencia (banco, número de
             cuenta, titular y RUT) o activa Mercado Pago. Mientras tanto, no ven cómo pagar el abono.
@@ -348,6 +349,7 @@ function AdminDashboard() {
 
       <div className="flex flex-wrap justify-center gap-3 mb-8 print:hidden" aria-label="Secciones del panel">
         {[
+          ['agenda', 'Agenda', 'Ver agenda de servicios'],
           ['products', 'Productos', 'Ver productos'],
           ['menus', 'Menús', 'Ver menús'],
           ['orders', 'Pedidos', 'Ver pedidos'],
@@ -451,7 +453,7 @@ function AdminDashboard() {
                   htmlFor="stock"
                   className="absolute left-3 -top-2.5 text-sm text-muted dark:text-dark-muted bg-background dark:bg-dark-background px-1 transition-all peer-placeholder-shown:top-3 peer-placeholder-shown:text-base peer-focus:-top-2.5 peer-focus:text-sm"
                 >
-                  Stock
+                  {usesStock({ category: form.category }) ? 'Stock' : 'Cuántos tienes por día (0 = sin límite)'}
                 </label>
               </div>
               <div className="relative">
@@ -986,6 +988,8 @@ function AdminDashboard() {
       {activeTab === 'menus' && <MenusAdmin products={products} />}
 
       {activeTab === 'payments' && <PaymentSettingsAdmin onSaved={setPaySettings} />}
+
+      {activeTab === 'agenda' && <AgendaAdmin orders={orders} products={products} />}
 
       {activeTab === 'shopping' && <ShoppingList orders={orders} onGoToCosts={() => setActiveTab('costs')} />}
 

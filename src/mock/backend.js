@@ -130,7 +130,13 @@ function requireCustomer() {
 }
 
 /** Igual que create_order_internal en supabase/schema.sql. */
-async function createOrder(u, { menuId, menuName, serviceType, lines, pricePerPerson, peopleCount, eventDate, deliveryTime, address, extras, paymentPlan }) {
+async function createOrder(u, { menuId, menuName, serviceType, lines, pricePerPerson, peopleCount, eventDate, deliveryTime, address, extras, paymentPlan, contactPhone, notes }) {
+  const phone = (contactPhone || '').trim();
+  const note = (notes || '').trim() || null;
+  if (phone.replace(/\D/g, '').length < 8 || phone.replace(/\D/g, '').length > 15 || phone.length > 30) {
+    throw new ApiError('Escribe un teléfono de contacto válido (ej: +56 9 1234 5678)');
+  }
+  if (note && note.length > 500) throw new ApiError('Las indicaciones pueden tener hasta 500 caracteres');
   if (!Number.isInteger(peopleCount) || peopleCount < 1 || peopleCount > 10000) throw new ApiError('Número de personas inválido');
   if (!isValidDateString(eventDate)) throw new ApiError('Fecha inválida (YYYY-MM-DD)');
   if (!DELIVERY_SLOTS.includes(deliveryTime)) throw new ApiError('Horario inválido');
@@ -183,6 +189,8 @@ async function createOrder(u, { menuId, menuName, serviceType, lines, pricePerPe
     paymentPlan,
     amountPaid: 0,
     transferReportedAt: null,
+    contactPhone: phone,
+    notes: note || '',
     status: 'Pending',
     createdAt: now,
     updatedAt: now,
@@ -192,7 +200,7 @@ async function createOrder(u, { menuId, menuName, serviceType, lines, pricePerPe
   return { id: order.id, total, status: order.status, eventDate, deliveryTime, paymentPlan, dueNow: dueNow(total, paymentPlan) };
 }
 
-export async function placeOrder({ menuId, peopleCount, eventDate, deliveryTime, address, extras = [], paymentPlan = 'deposit' }) {
+export async function placeOrder({ menuId, peopleCount, eventDate, deliveryTime, address, extras = [], paymentPlan = 'deposit', contactPhone, notes }) {
   await delay(700);
   const u = requireCustomer();
   const stored = db().menus.find((m) => m.id === menuId && m.active);
@@ -207,12 +215,12 @@ export async function placeOrder({ menuId, peopleCount, eventDate, deliveryTime,
     serviceType: menu.serviceType,
     lines: menu.items.map((i) => ({ productId: i.productId, name: i.product.name, price: i.product.price, portions: i.portions, imageUrl: i.product.imageUrl })),
     pricePerPerson: menuPricePerPerson(menu),
-    peopleCount, eventDate, deliveryTime, address, extras, paymentPlan,
+    peopleCount, eventDate, deliveryTime, address, extras, paymentPlan, contactPhone, notes,
   });
 }
 
 /** Menú armado por el cliente. items: [{ productId, portions }] */
-export async function placeCustomOrder({ serviceType, items = [], peopleCount, eventDate, deliveryTime, address, extras = [], paymentPlan = 'deposit' }) {
+export async function placeCustomOrder({ serviceType, items = [], peopleCount, eventDate, deliveryTime, address, extras = [], paymentPlan = 'deposit', contactPhone, notes }) {
   await delay(700);
   const u = requireCustomer();
   if (!SERVICE_TYPES.includes(serviceType)) throw new ApiError('Tipo de servicio inválido');
@@ -232,7 +240,7 @@ export async function placeCustomOrder({ serviceType, items = [], peopleCount, e
   const pricePerPerson = Math.round(lines.reduce((s, l) => s + l.price * l.portions, 0));
   return createOrder(u, {
     menuId: null, menuName: 'Menú a tu medida', serviceType, lines, pricePerPerson,
-    peopleCount, eventDate, deliveryTime, address, extras, paymentPlan,
+    peopleCount, eventDate, deliveryTime, address, extras, paymentPlan, contactPhone, notes,
   });
 }
 

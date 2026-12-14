@@ -84,12 +84,13 @@ async function menu(name) {
   return (await admin.query('select * from menus where name = $1', [name])).rows[0];
 }
 /** Pedido por menú. extras: [[nombreProducto, cantidad], ...] */
-async function placeOrder(uid, { menuName = 'Almuerzo Peruano', people = 10, date, slot = '12:00', address = 'Calle Demo 123', extras = [], plan = 'deposit' } = {}) {
+const PHONE = '+56 9 1234 5678';
+async function placeOrder(uid, { menuName = 'Almuerzo Peruano', people = 10, date, slot = '12:00', address = 'Calle Demo 123', extras = [], plan = 'deposit', phone = PHONE, notes = null } = {}) {
   const m = await menu(menuName);
   const ex = [];
   for (const [n, q] of extras) ex.push({ productId: (await product(n)).id, quantity: q });
-  const r = await rows(uid, 'select place_menu_order($1, $2, $3, $4, $5, $6, $7) as r',
-    [m.id, people, date, slot, address, JSON.stringify(ex), plan]);
+  const r = await rows(uid, 'select place_menu_order($1, $2, $3, $4, $5, $6, $7, $8, $9) as r',
+    [m.id, people, date, slot, address, JSON.stringify(ex), plan, phone, notes]);
   return r[0].r;
 }
 const stocks = async () => Object.fromEntries((await admin.query('select id, stock from products')).rows.map((r) => [r.id, r.stock]));
@@ -198,8 +199,8 @@ test('validaciones del pedido', async () => {
   await assert.rejects(placeOrder(beto, { date: futureDate(-1) }), /ya no está disponible/);
   const m = await menu('Almuerzo Peruano');
   await assert.rejects(
-    rows(beto, `select place_menu_order($1, 10, $2, '12:00', 'Calle 123', $3)`,
-      [m.id, date, JSON.stringify([{ productId: '00000000-0000-0000-0000-000000000000', quantity: 1 }])]),
+    rows(beto, `select place_menu_order($1, 10, $2, '12:00', 'Calle 123', $3, 'deposit', $4)`,
+      [m.id, date, JSON.stringify([{ productId: '00000000-0000-0000-0000-000000000000', quantity: 1 }]), PHONE]),
     /extra ya no existe/);
   assert.deepEqual(await rows(beto, 'select available_times($1) as t', [futureDate(-1)]).then((r) => r[0].t), []);
   assert.equal((await admin.query('select count(*)::int as n from slot_bookings where event_date = $1', [date])).rows[0].n, 0);
@@ -365,14 +366,14 @@ test('el admin no hace pedidos; menú a tu medida y garzones', async () => {
     rows(jefa, `select place_menu_order($1, 10, $2, '14:00', 'Calle 123')`, [m.id, futureDate(60)]),
     /administradores no hacen pedidos/
   );
-  await denied(rows(ana, `select create_order_internal($1, null, 'x', 'Lunch', '[]', 1, 10, $2, '12:00', 'Calle 123', '[]', 'deposit')`,
+  await denied(rows(ana, `select create_order_internal($1, null, 'x', 'Lunch', '[]', 1, 10, $2, '12:00', 'Calle 123', '[]', 'deposit', '+56 9 1234 5678', null)`,
     [ana, futureDate(60)]));
 
   const chaufa = await product('Arroz Chaufa');
   const chicha = await product('Chicha Morada');
   const garzon = (await admin.query(`select * from products where category = 'Service'`)).rows[0];
   const custom = (uid, items, people = 12, extras = [], slot = '10:00', date = futureDate(61)) =>
-    rows(uid, `select place_custom_order('Lunch', $1, $2, $3, $4, 'Calle Demo 123', $5) as r`,
+    rows(uid, `select place_custom_order('Lunch', $1, $2, $3, $4, 'Calle Demo 123', $5, 'deposit', '+56 9 1234 5678') as r`,
       [JSON.stringify(items), people, date, slot, JSON.stringify(extras)]).then((x) => x[0].r);
 
   await assert.rejects(custom(jefa, [{ productId: chaufa.id, portions: 1 }]), /administradores/);
@@ -444,7 +445,7 @@ test('cómo se sirve: vajilla por persona (una sola), manteles por unidad, sin s
   const mantel = await product('Mantel');
   assert.deepEqual([desech.category, vajilla.category, mantel.category], ['Tableware', 'Tableware', 'Rental']);
   const custom = (items, extras, people = 24, slot = '12:00') =>
-    rows(ana, `select place_custom_order('Lunch', $1, $2, $3, $4, 'Calle Demo 123', $5) as r`,
+    rows(ana, `select place_custom_order('Lunch', $1, $2, $3, $4, 'Calle Demo 123', $5, 'deposit', '+56 9 1234 5678') as r`,
       [JSON.stringify(items), people, futureDate(70), slot, JSON.stringify(extras)]).then((x) => x[0].r);
   const dish = [{ productId: chaufa.id, portions: 1 }];
 
@@ -462,4 +463,16 @@ test('cómo se sirve: vajilla por persona (una sola), manteles por unidad, sin s
   // más de 1000 personas: la vajilla igual se cobra por persona
   const big = await custom(dish, [{ productId: desech.id, quantity: 1 }], 1500, '14:00');
   assert.equal(big.total, (chaufa.price + desech.price) * 1500);
+});
+
+test('teléfono de contacto obligatorio e indicaciones para el servicio', async () => {
+  const date = futureDate(80);
+  await assert.rejects(placeOrder(ana, { date, phone: null }), /teléfono de contacto válido/);
+  await assert.rejects(placeOrder(ana, { date, phone: '1234' }), /teléfono de contacto válido/);
+  await assert.rejects(placeOrder(ana, { date, notes: 'x'.repeat(501) }), /hasta 500 caracteres/);
+  const r = await placeOrder(ana, { date, phone: ' +56 9 8765 4321 ', notes: '  2 celíacos. Piso 3, preguntar por Marta.  ' });
+  const [o] = await rows(ana, 'select contact_phone, notes from orders where id = $1', [r.id]);
+  assert.deepEqual(o, { contact_phone: '+56 9 8765 4321', notes: '2 celíacos. Piso 3, preguntar por Marta.' });
+  const r2 = await placeOrder(ana, { date, slot: '14:00', notes: '   ' });
+  assert.equal((await rows(ana, 'select notes from orders where id = $1', [r2.id]))[0].notes, null);
 });

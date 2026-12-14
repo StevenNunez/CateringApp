@@ -108,3 +108,35 @@ test('vajilla y manteles: van a "qué llevar", con costo si tienen receta y sin 
   assert.equal(c.ingredients, 40 * 2510 + 40 * 120);
   assert.deepEqual(c.withoutRecipe, []);
 });
+
+test('agenda: avisos, saldo a cobrar y faltantes de lo que tienes por día', async () => {
+  const { agenda, orderAlerts, serviceSheet, contactLinks } = await import('../operations.js');
+  const now = new Date(2027, 0, 9, 12, 0); // 9 de enero, mediodía
+  const a = order({ id: 'a', eventDate: '2027-01-10', deliveryTime: '13:00', peopleCount: 20, total: 400000, amountPaid: 0, contactPhone: '+56 9 1234 5678',
+    extras: [{ productId: 'garzon', name: 'Garzón', quantity: 2, category: 'Service' }, { productId: 'vaj', name: 'Vajilla completa', quantity: 20, category: 'Tableware' }] });
+  const b = order({ id: 'b', eventDate: '2027-01-10', deliveryTime: '18:00', peopleCount: 40, total: 200000, amountPaid: 100000, status: 'Confirmed', contactPhone: '912345678',
+    extras: [{ productId: 'vaj', name: 'Vajilla completa', quantity: 40, category: 'Tableware' }] });
+  const c = order({ id: 'c', eventDate: '2027-01-20', deliveryTime: '13:00', peopleCount: 10, total: 100000, amountPaid: 100000, status: 'Confirmed', contactPhone: '' });
+  const products = [{ id: 'vaj', name: 'Vajilla completa', category: 'Tableware', stock: 50 }, { id: 'garzon', name: 'Garzón', category: 'Service', stock: 0 }];
+
+  // a: es mañana, sin abono y sin confirmar → urgente
+  assert.deepEqual(orderAlerts(a, now).map((x) => [x.level, x.text]), [['danger', 'Sin abono pagado'], ['danger', 'Pendiente de confirmar']]);
+  assert.deepEqual(orderAlerts(b, now), []); // abono pagado y confirmado
+  assert.deepEqual(orderAlerts(c, now).map((x) => x.text), ['Sin teléfono de contacto']);
+
+  const days = agenda({ orders: [b, a, c], products, from: '2027-01-01', to: '2027-01-31', now });
+  assert.deepEqual(days.map((d) => d.date), ['2027-01-10', '2027-01-20']);
+  const d = days[0];
+  assert.deepEqual(d.services.map((s) => s.order.id), ['a', 'b']); // por hora
+  assert.equal(d.people, 60);
+  assert.equal(d.waiters, 2);
+  assert.equal(d.toCollect, 400000 + 100000);
+  assert.deepEqual(d.shortages, [{ productId: 'vaj', name: 'Vajilla completa', needed: 60, have: 50 }]); // garzón con stock 0 no se controla
+
+  const sheet = serviceSheet(a);
+  assert.equal(sheet.serving.name, 'Vajilla completa');
+  assert.equal(sheet.waiters, 2);
+  assert.equal(sheet.toCollect, 400000);
+  assert.deepEqual(contactLinks(b).whatsapp, 'https://wa.me/56912345678');
+  assert.deepEqual(contactLinks(a).tel, 'tel:+56912345678');
+});

@@ -2,7 +2,7 @@ import { useState, useEffect, useContext, useRef, useMemo } from 'react';
 import { AuthContext } from '../contexts/AuthContext';
 import { Link, useNavigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
-import { ShoppingCart, Minus, Plus, X, Calendar, Clock, MapPin, Users, ChevronDown, Trash2, ConciergeBell, UtensilsCrossed, CupSoda, Check, Info } from 'lucide-react';
+import { ShoppingCart, Minus, Plus, X, Calendar, Clock, MapPin, Users, ChevronDown, Trash2, ConciergeBell, UtensilsCrossed, CupSoda, Check, Info, Phone, MessageSquare } from 'lucide-react';
 import { listMenus, listProducts, getAvailableTimes, placeOrder, placeCustomOrder, isAuthError } from '../api/backend';
 import { formatPrice, parseLocalDate, toLocalDateString } from '../utils/format';
 import { readCart, writeCart, clearCart } from '../utils/cart';
@@ -10,6 +10,12 @@ import { menuPricePerPerson, serviceLabel, depositAmount, DEPOSIT_PERCENT, CUSTO
 import { categoryLabel } from '../constants/categories';
 import MenuItemsList from './MenuItemsList';
 import { SERVICE, TABLEWARE, RENTAL, isFood, suggestedTablecloths } from '../shared/catalog';
+
+const PHONE_KEY = 'cateringapp-phone';
+const phoneOk = (v) => {
+  const d = (v || '').replace(/\D/g, '').length;
+  return d >= 8 && d <= 15 && v.trim().length <= 30;
+};
 
 const inputClass = (invalid) =>
   `pl-10 p-3 border rounded-lg bg-background text-foreground focus:ring-2 focus:ring-primary w-full transition ${
@@ -74,6 +80,8 @@ function CartModal({ isOpen, onClose }) {
   const [eventDate, setEventDate] = useState('');
   const [deliveryTime, setDeliveryTime] = useState('');
   const [address, setAddress] = useState('');
+  const [contactPhone, setContactPhone] = useState(() => localStorage.getItem(PHONE_KEY) || '');
+  const [notes, setNotes] = useState('');
   const [paymentPlan, setPaymentPlan] = useState('deposit');
   const [availableTimes, setAvailableTimes] = useState([]);
   const [showExtras, setShowExtras] = useState(false);
@@ -232,7 +240,7 @@ function CartModal({ isOpen, onClose }) {
 
   const handleCheckout = async () => {
     if (!menu) return;
-    if (!eventDate || !deliveryTime || !address.trim() || peopleInvalid || needsServing) {
+    if (!eventDate || !deliveryTime || !address.trim() || peopleInvalid || needsServing || !phoneOk(contactPhone)) {
       setTriedSubmit(true);
       toast.error(
         peopleInvalid && people > 0 && people < menu.minPeople
@@ -255,6 +263,8 @@ function CartModal({ isOpen, onClose }) {
         eventDate,
         deliveryTime,
         address: address.trim(),
+        contactPhone: contactPhone.trim(),
+        notes: notes.trim(),
         extras: [
           ...extras.map((e) => ({ productId: e.product.id, quantity: e.quantity })),
           ...(serving && serving !== 'none' ? [{ productId: serving.id, quantity: people }] : []),
@@ -269,6 +279,8 @@ function CartModal({ isOpen, onClose }) {
           })
         : await placeOrder({ menuId: menu.id, ...common });
       clearCart();
+      localStorage.setItem(PHONE_KEY, contactPhone.trim());
+      setNotes('');
       setEventDate('');
       setDeliveryTime('');
       setAddress('');
@@ -598,7 +610,7 @@ function CartModal({ isOpen, onClose }) {
 
               {/* Fecha, hora y lugar */}
               <section className="grid gap-4" aria-label="Datos del evento">
-                <h3 className="text-lg font-headline font-semibold">Fecha y lugar</h3>
+                <h3 className="text-lg font-headline font-semibold">Fecha, lugar y contacto</h3>
                 <div>
                   <label htmlFor="eventDate" className="block text-sm font-medium text-muted mb-1">
                     Fecha del evento
@@ -664,6 +676,45 @@ function CartModal({ isOpen, onClose }) {
                       required
                     />
                   </div>
+                </div>
+                <div>
+                  <label htmlFor="contactPhone" className="block text-sm font-medium text-muted mb-1">
+                    Teléfono de contacto <span className="font-normal">(para coordinar la entrega)</span>
+                  </label>
+                  <div className="relative">
+                    <Phone className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted" />
+                    <input
+                      id="contactPhone"
+                      type="tel"
+                      inputMode="tel"
+                      autoComplete="tel"
+                      placeholder="+56 9 1234 5678"
+                      value={contactPhone}
+                      onChange={(e) => setContactPhone(e.target.value)}
+                      maxLength={30}
+                      className={inputClass(triedSubmit && !phoneOk(contactPhone))}
+                      required
+                    />
+                  </div>
+                  {triedSubmit && !phoneOk(contactPhone) && <p className="mt-1 text-sm text-red-600">Escribe un teléfono válido, ej: +56 9 1234 5678.</p>}
+                </div>
+                <div>
+                  <label htmlFor="notes" className="block text-sm font-medium text-muted mb-1">
+                    Indicaciones para el servicio <span className="font-normal">(opcional)</span>
+                  </label>
+                  <div className="relative">
+                    <MessageSquare className="absolute left-3 top-3 w-5 h-5 text-muted" />
+                    <textarea
+                      id="notes"
+                      rows={3}
+                      maxLength={500}
+                      placeholder="Ej: 2 personas celíacas y 1 vegetariana. Edificio con conserjería, piso 3; recibe Marta."
+                      value={notes}
+                      onChange={(e) => setNotes(e.target.value)}
+                      className={inputClass(false)}
+                    />
+                  </div>
+                  <p className="mt-1 text-xs text-muted">Alergias o dietas, cómo llegar, quién recibe, horario de montaje… ({notes.length}/500)</p>
                 </div>
               </section>
 

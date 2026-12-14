@@ -100,6 +100,7 @@ ${rows}</table>
 <strong>Entrega:</strong> ${esc(longDate(order.event_date))}, ${esc(order.delivery_time)} h<br>
 <strong>Dirección:</strong> ${esc(order.address)}<br>
 <strong>Personas:</strong> ${esc(order.people_count)}<br>
+${order.contact_phone ? `<strong>Teléfono de contacto:</strong> ${esc(order.contact_phone)}<br>` : ''}${order.notes ? `<strong>Indicaciones:</strong> ${esc(order.notes)}<br>` : ''}
 <strong>Pago:</strong> ${pay}<br>
 <strong>Pagado:</strong> ${clp(paid)} · <strong>Saldo:</strong> ${clp(order.total - paid)}</p>`;
 }

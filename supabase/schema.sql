@@ -156,6 +156,15 @@ exception when duplicate_object then null; end $$;
 do $$ begin
   alter table public.orders add constraint orders_amount_paid_check check (amount_paid between 0 and total);
 exception when duplicate_object then null; end $$;
+-- Para el día del servicio: a quién llamar y qué tener en cuenta.
+alter table public.orders add column if not exists contact_phone text;
+alter table public.orders add column if not exists notes text;
+do $$ begin
+  alter table public.orders add constraint orders_contact_phone_check check (length(contact_phone) <= 30);
+exception when duplicate_object then null; end $$;
+do $$ begin
+  alter table public.orders add constraint orders_notes_check check (length(notes) <= 500);
+exception when duplicate_object then null; end $$;
 create index if not exists orders_user_id_idx on public.orders (user_id);
 create index if not exists orders_event_date_idx on public.orders (event_date);
 
@@ -235,9 +244,12 @@ create or replace function public.custom_menu_min_people() returns int language 
 --   Garzones ('Service'), vajilla por persona ('Tableware') y montaje ('Rental')
 --   no usan stock. La vajilla es la forma de servir: una sola por pedido y su
 --   cantidad es siempre el número de personas.
+--   p_contact_phone: obligatorio (8 a 15 dígitos). p_notes: indicaciones, opcional.
+drop function if exists public.create_order_internal(uuid, uuid, text, text, jsonb, int, int, date, text, text, jsonb, text);
 create or replace function public.create_order_internal(
   p_uid uuid, p_menu_id uuid, p_menu_name text, p_service_type text, p_lines jsonb, p_per_person int,
-  p_people_count int, p_event_date date, p_delivery_time text, p_address text, p_extras jsonb, p_payment_plan text
+  p_people_count int, p_event_date date, p_delivery_time text, p_address text, p_extras jsonb, p_payment_plan text,
+  p_contact_phone text, p_notes text
 ) returns jsonb language plpgsql security definer set search_path = public as $$
 declare
   profile public.profiles%rowtype;
@@ -250,7 +262,13 @@ declare
   order_total int;
   new_order public.orders%rowtype;
   addr text := trim(coalesce(p_address, ''));
+  phone text := trim(coalesce(p_contact_phone, ''));
+  note text := nullif(trim(coalesce(p_notes, '')), '');
 begin
+  if length(regexp_replace(phone, '\D', '', 'g')) not between 8 and 15 or length(phone) > 30 then
+    raise exception 'Escribe un teléfono de contacto válido (ej: +56 9 1234 5678)';
+  end if;
+  if length(note) > 500 then raise exception 'Las indicaciones pueden tener hasta 500 caracteres'; end if;
   if p_people_count is null or p_people_count < 1 or p_people_count > 10000 then
     raise exception 'Número de personas inválido';
   end if;
@@ -312,9 +330,11 @@ begin
 
   select * into profile from public.profiles where id = p_uid;
   insert into public.orders (user_id, user_email, user_name, event_date, delivery_time, address, people_count,
-                             items, total, menu_id, menu_name, service_type, price_per_person, extras, payment_plan)
+                             items, total, menu_id, menu_name, service_type, price_per_person, extras, payment_plan,
+                             contact_phone, notes)
   values (p_uid, profile.email, profile.name, p_event_date, p_delivery_time, addr, p_people_count,
-          p_lines, order_total, p_menu_id, p_menu_name, p_service_type, p_per_person, extra_lines, p_payment_plan)
+          p_lines, order_total, p_menu_id, p_menu_name, p_service_type, p_per_person, extra_lines, p_payment_plan,
+          phone, note)
   returning * into new_order;
 
   return jsonb_build_object('id', new_order.id, 'total', new_order.total, 'status', new_order.status,
@@ -338,9 +358,11 @@ end $$;
 
 -- Pedido de un menú de la carta.
 --   p_payment_plan: 'deposit' (50 % ahora y 50 % al entregar) o 'full' (todo ahora)
+drop function if exists public.place_menu_order(uuid, int, date, text, text, jsonb, text);
 create or replace function public.place_menu_order(
   p_menu_id uuid, p_people_count int, p_event_date date, p_delivery_time text,
-  p_address text, p_extras jsonb default '[]'::jsonb, p_payment_plan text default 'deposit'
+  p_address text, p_extras jsonb default '[]'::jsonb, p_payment_plan text default 'deposit',
+  p_contact_phone text default null, p_notes text default null
 ) returns jsonb language plpgsql security definer set search_path = public as $$
 declare
   uid uuid := public.require_customer();
@@ -364,14 +386,16 @@ begin
   if jsonb_array_length(menu_lines) = 0 then raise exception 'Ese menú no tiene productos'; end if;
   return public.create_order_internal(uid, menu.id, menu.name, menu.service_type, menu_lines,
     public.menu_price_per_person(menu.id), p_people_count, p_event_date, p_delivery_time, p_address,
-    p_extras, p_payment_plan);
+    p_extras, p_payment_plan, p_contact_phone, p_notes);
 end $$;
 
 -- Pedido de un menú armado por el cliente: elige los platos y las porciones por persona.
 --   p_items: [{ "productId": uuid, "portions": 0.5 | 1 | 1.5 ... }]
+drop function if exists public.place_custom_order(text, jsonb, int, date, text, text, jsonb, text);
 create or replace function public.place_custom_order(
   p_service_type text, p_items jsonb, p_people_count int, p_event_date date, p_delivery_time text,
-  p_address text, p_extras jsonb default '[]'::jsonb, p_payment_plan text default 'deposit'
+  p_address text, p_extras jsonb default '[]'::jsonb, p_payment_plan text default 'deposit',
+  p_contact_phone text default null, p_notes text default null
 ) returns jsonb language plpgsql security definer set search_path = public as $$
 declare
   uid uuid := public.require_customer();
@@ -413,7 +437,7 @@ begin
   if jsonb_array_length(lines) <> requested then raise exception 'Un plato de tu menú ya no está disponible'; end if;
 
   return public.create_order_internal(uid, null, 'Menú a tu medida', p_service_type, lines, per_person,
-    p_people_count, p_event_date, p_delivery_time, p_address, p_extras, p_payment_plan);
+    p_people_count, p_event_date, p_delivery_time, p_address, p_extras, p_payment_plan, p_contact_phone, p_notes);
 end $$;
 
 -- =====================================================================
@@ -438,11 +462,11 @@ grant select on public.orders to authenticated;
 grant update (status, amount_paid) on public.orders to authenticated;
 -- slot_bookings: sin permisos directos (solo place_menu_order / available_times).
 
-revoke all on function public.place_menu_order(uuid, int, date, text, text, jsonb, text) from public, anon;
-grant execute on function public.place_menu_order(uuid, int, date, text, text, jsonb, text) to authenticated;
-revoke all on function public.place_custom_order(text, jsonb, int, date, text, text, jsonb, text) from public, anon;
-grant execute on function public.place_custom_order(text, jsonb, int, date, text, text, jsonb, text) to authenticated;
-revoke all on function public.create_order_internal(uuid, uuid, text, text, jsonb, int, int, date, text, text, jsonb, text)
+revoke all on function public.place_menu_order(uuid, int, date, text, text, jsonb, text, text, text) from public, anon;
+grant execute on function public.place_menu_order(uuid, int, date, text, text, jsonb, text, text, text) to authenticated;
+revoke all on function public.place_custom_order(text, jsonb, int, date, text, text, jsonb, text, text, text) from public, anon;
+grant execute on function public.place_custom_order(text, jsonb, int, date, text, text, jsonb, text, text, text) to authenticated;
+revoke all on function public.create_order_internal(uuid, uuid, text, text, jsonb, int, int, date, text, text, jsonb, text, text, text)
   from public, anon, authenticated;
 revoke all on function public.require_customer() from public, anon;
 grant execute on function public.menu_price_per_person(uuid) to anon, authenticated;

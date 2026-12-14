@@ -108,6 +108,8 @@ const toOrder = (r) => ({
   paymentPlan: r.payment_plan,
   amountPaid: r.amount_paid || 0,
   transferReportedAt: r.transfer_reported_at || null,
+  contactPhone: r.contact_phone || '',
+  notes: r.notes || '',
   status: r.status,
   createdAt: r.created_at,
   updatedAt: r.updated_at,
@@ -176,7 +178,7 @@ export async function getAvailableTimes(date) {
  * extras y ocupa el cupo del horario. Devuelve { id, total, dueNow, ... }.
  *   extras: [{ productId, quantity }]   paymentPlan: 'deposit' | 'full'
  */
-export async function placeOrder({ menuId, peopleCount, eventDate, deliveryTime, address, extras = [], paymentPlan = 'deposit' }) {
+export async function placeOrder({ menuId, peopleCount, eventDate, deliveryTime, address, extras = [], paymentPlan = 'deposit', contactPhone, notes }) {
   return unwrap(
     await supabase.rpc('place_menu_order', {
       p_menu_id: menuId,
@@ -186,12 +188,14 @@ export async function placeOrder({ menuId, peopleCount, eventDate, deliveryTime,
       p_address: address,
       p_extras: extras,
       p_payment_plan: paymentPlan,
+      p_contact_phone: contactPhone ?? null,
+      p_notes: notes ?? null,
     })
   );
 }
 
 /** Pedido de un menú armado por el cliente. items: [{ productId, portions }] */
-export async function placeCustomOrder({ serviceType, items, peopleCount, eventDate, deliveryTime, address, extras = [], paymentPlan = 'deposit' }) {
+export async function placeCustomOrder({ serviceType, items, peopleCount, eventDate, deliveryTime, address, extras = [], paymentPlan = 'deposit', contactPhone, notes }) {
   return unwrap(
     await supabase.rpc('place_custom_order', {
       p_service_type: serviceType,
@@ -202,6 +206,8 @@ export async function placeCustomOrder({ serviceType, items, peopleCount, eventD
       p_address: address,
       p_extras: extras,
       p_payment_plan: paymentPlan,
+      p_contact_phone: contactPhone ?? null,
+      p_notes: notes ?? null,
     })
   );
 }

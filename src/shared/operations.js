@@ -211,3 +211,91 @@ export function formatQuantity(quantity, unit) {
   if (unit === 'l' && n < 1) return `${Math.round(n * 1000).toLocaleString('es-CL')} ml`;
   return `${n.toLocaleString('es-CL', { maximumFractionDigits: 2 })} ${unit}`;
 }
+
+// ---------- agenda de servicios ----------
+const NON_FOOD_ALL = ['Service', 'Tableware', 'Rental'];
+const due = (o) => (o.paymentPlan === 'full' ? o.total : Math.ceil(o.total / 2));
+
+/**
+ * Avisos de un pedido para que el servicio salga bien.
+ * now: Date (para saber si el evento es pronto).
+ */
+export function orderAlerts(order, now = new Date()) {
+  if (order.status === 'Cancelled' || order.status === 'Delivered') return [];
+  const out = [];
+  const start = new Date(`${order.eventDate}T${order.deliveryTime || '00:00'}:00`);
+  const hours = (start - now) / 3600000;
+  const soon = hours <= 48;
+  if ((order.amountPaid || 0) < due(order)) {
+    out.push({ level: soon ? 'danger' : 'warn', text: order.paymentPlan === 'full' ? 'Sin pagar' : 'Sin abono pagado' });
+  }
+  if (order.status === 'Pending') out.push({ level: soon ? 'danger' : 'warn', text: 'Pendiente de confirmar' });
+  if (!order.contactPhone) out.push({ level: 'warn', text: 'Sin teléfono de contacto' });
+  if (hours < 0 && ['Confirmed', 'Pending', 'InProgress', 'Shipped'].includes(order.status)) {
+    out.push({ level: 'warn', text: 'Ya pasó la hora: actualiza el estado' });
+  }
+  return out;
+}
+
+/**
+ * Servicios por día con lo necesario para salir: totales, saldo a cobrar en la
+ * entrega, avisos y faltantes de lo que tienes (garzones, vajilla, manteles):
+ * si el producto tiene "Stock" mayor que 0 en esas categorías, se toma como lo
+ * que tienes disponible por día.
+ */
+export function agenda({ orders, products = [], from, to, now = new Date() }) {
+  const list = ordersInRange(orders, from, to).sort(
+    (a, b) => a.eventDate.localeCompare(b.eventDate) || a.deliveryTime.localeCompare(b.deliveryTime)
+  );
+  const capacity = new Map(products.filter((p) => NON_FOOD_ALL.includes(p.category) && p.stock > 0).map((p) => [p.id, p]));
+  const days = new Map();
+  list.forEach((o) => {
+    if (!days.has(o.eventDate)) days.set(o.eventDate, []);
+    days.get(o.eventDate).push(o);
+  });
+  return [...days].map(([date, services]) => {
+    const use = new Map();
+    services.forEach((o) =>
+      (o.extras || []).forEach((e) => capacity.has(e.productId) && use.set(e.productId, (use.get(e.productId) || 0) + Number(e.quantity)))
+    );
+    const shortages = [...use]
+      .filter(([id, n]) => n > capacity.get(id).stock)
+      .map(([id, n]) => ({ productId: id, name: capacity.get(id).name, needed: n, have: capacity.get(id).stock }));
+    return {
+      date,
+      services: services.map((o) => ({ order: o, alerts: orderAlerts(o, now), toCollect: Math.max(o.total - (o.amountPaid || 0), 0) })),
+      people: services.reduce((s, o) => s + o.peopleCount, 0),
+      waiters: services.reduce((s, o) => s + orderWaiters(o), 0),
+      toCollect: services.reduce((s, o) => s + Math.max(o.total - (o.amountPaid || 0), 0), 0),
+      shortages,
+    };
+  });
+}
+
+/** Lo que hay que llevar a UN servicio, para la hoja del servicio. */
+export function serviceSheet(order) {
+  const food = (order.items || []).map((i) => ({ name: i.name, portions: Math.round(Number(i.portions) * order.peopleCount * 10) / 10 }));
+  const extras = order.extras || [];
+  const by = (pred) => extras.filter(pred).map((e) => ({ name: e.name, quantity: Number(e.quantity) }));
+  return {
+    food,
+    extraFood: by((e) => isFoodLine(e) && e.category !== 'Beverages'),
+    drinks: by((e) => e.category === 'Beverages'),
+    serving: extras.find((e) => e.category === 'Tableware') || null,
+    rentals: by((e) => e.category === 'Rental'),
+    waiters: orderWaiters(order),
+    toCollect: Math.max(order.total - (order.amountPaid || 0), 0),
+  };
+}
+
+/** Enlaces útiles: llamar, WhatsApp y cómo llegar. */
+export function contactLinks(order) {
+  const digits = (order.contactPhone || '').replace(/\D/g, '');
+  // Chile: un celular de 9 dígitos sin código de país se completa con 56.
+  const intl = digits.length === 9 && digits.startsWith('9') ? `56${digits}` : digits;
+  return {
+    tel: digits ? `tel:+${intl}` : null,
+    whatsapp: digits ? `https://wa.me/${intl}` : null,
+    maps: order.address ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(order.address)}` : null,
+  };
+}

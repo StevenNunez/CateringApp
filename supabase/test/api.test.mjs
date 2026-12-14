@@ -124,7 +124,7 @@ test('flujo completo de la app con supabase-js', async (t) => {
     const input = {
       serviceType: 'Lunch', items: [{ productId: chaufa.id, portions: 0.5 }], peopleCount: 20,
       eventDate: futureDate(12), deliveryTime: '10:00', address: 'Av. Siempre Viva 742',
-      extras: [{ productId: garzon.id, quantity: 2 }],
+      extras: [{ productId: garzon.id, quantity: 2 }], contactPhone: '+56 9 1111 2222',
     };
     actAs(jefa);
     await assert.rejects(api.placeCustomOrder(input), /administradores no hacen pedidos/);
@@ -139,7 +139,8 @@ test('flujo completo de la app con supabase-js', async (t) => {
   await t.test('cliente: horarios y errores del pedido llegan legibles', async () => {
     const times = await api.getAvailableTimes(futureDate(10));
     assert.deepEqual(times, ['10:00', '12:00', '14:00', '16:00', '18:00', '20:00']);
-    const base = { menuId: menu.id, eventDate: futureDate(10), deliveryTime: '12:00', address: 'Av. Siempre Viva 742', peopleCount: 30 };
+    const base = { menuId: menu.id, eventDate: futureDate(10), deliveryTime: '12:00', address: 'Av. Siempre Viva 742', peopleCount: 30, contactPhone: '+56 9 1111 2222' };
+    await assert.rejects(api.placeOrder({ ...base, contactPhone: '' }), /teléfono de contacto/);
     await assert.rejects(api.placeOrder({ ...base, address: 'abc' }), /Dirección inválida/);
     await assert.rejects(api.placeOrder({ ...base, peopleCount: 3 }), /10 personas o más/);
   });
@@ -148,6 +149,7 @@ test('flujo completo de la app con supabase-js', async (t) => {
     const r = await api.placeOrder({
       menuId: menu.id, peopleCount: 30, eventDate: futureDate(10), deliveryTime: '12:00',
       address: 'Av. Siempre Viva 742', extras: [{ productId: agua.id, quantity: 4 }], paymentPlan: 'deposit',
+      contactPhone: '+56 9 1111 2222', notes: 'Portería: avisar a Juan',
     });
     total = 14000 * 30 + agua.price * 4;
     assert.equal(r.total, total);
@@ -158,6 +160,8 @@ test('flujo completo de la app con supabase-js', async (t) => {
     assert.equal(order.eventDate, futureDate(10));
     assert.equal(order.peopleCount, 30);
     assert.equal(order.userName, 'Cliente Demo');
+    assert.equal(order.contactPhone, '+56 9 1111 2222');
+    assert.equal(order.notes, 'Portería: avisar a Juan');
     assert.equal(order.menuName, 'Almuerzo Peruano');
     assert.equal(order.pricePerPerson, 14000);
     assert.equal(order.extras[0].quantity, 4);
