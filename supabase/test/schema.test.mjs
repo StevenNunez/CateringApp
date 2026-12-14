@@ -586,8 +586,9 @@ test('máximo de personas por horario: no ofrece el horario si el pedido no cabe
       placeOrder(ana, { date, people: 20, slot: '18:00' }),
       placeOrder(beto, { date, people: 20, slot: '18:00' }),
     ]);
+    // Según quién llega segundo, el aviso dice que se llenó o cuántos lugares quedan.
     assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1);
-    assert.match(results.find((r) => r.status === 'rejected').reason.message, /no está disponible|se acaba de llenar/);
+    assert.match(results.find((r) => r.status === 'rejected').reason.message, /no está disponible|se acaba de llenar|solo podemos atender 10 personas más/);
     // Cancelar devuelve los lugares.
     await admin.query(`update orders set status = 'Cancelled' where event_date = $1 and people_count = 20 and delivery_time = '12:00'`, [date]);
     assert.ok((await rows(ana, 'select available_times($1, $2) as t', [date, 20]))[0].t.includes('12:00'));
