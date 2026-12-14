@@ -6,6 +6,7 @@ import { db, save, delay, currentUser } from './store';
 import { DELIVERY_SLOTS, MAX_ORDERS_PER_SLOT, MIN_LEAD_MINUTES } from '../shared/rules';
 import { nowInBusinessTz, slotToMinutes, isValidDateString } from '../shared/rules';
 import demoCosts from './costs.json';
+import { SERVICE, TABLEWARE, usesStock, isFood } from '../shared/catalog';
 import { menuPricePerPerson, dueNow, amountDue, SERVICE_TYPES, CUSTOM_MIN_PEOPLE } from '../shared/pricing';
 
 export class ApiError extends Error {
@@ -141,16 +142,22 @@ async function createOrder(u, { menuId, menuName, serviceType, lines, pricePerPe
 
   const qty = new Map();
   extras.forEach((e) => qty.set(e.productId, (qty.get(e.productId) || 0) + e.quantity));
-  const extraLines = [...qty].map(([productId, quantity]) => {
+  let tableware = 0;
+  const extraLines = [...qty].map(([productId, requested]) => {
     const p = db().products.find((x) => x.id === productId);
     if (!p) throw new ApiError('Un extra ya no existe');
-    const service = p.category === 'Service';
-    if (!Number.isInteger(quantity) || quantity < 1 || quantity > (service ? 100 : 1000)) throw new ApiError(`Cantidad inválida para "${p.name}"`);
-    if (!service && p.stock < quantity) throw new ApiError(`No hay stock suficiente de "${p.name}"`);
+    let quantity = requested;
+    if (p.category === TABLEWARE && quantity >= 1) {
+      if (++tableware > 1) throw new ApiError('Elige una sola forma de servir (vajilla)');
+      quantity = peopleCount; // se cobra por cada persona
+    } else if (!Number.isInteger(quantity) || quantity < 1 || quantity > (p.category === SERVICE ? 100 : 1000)) {
+      throw new ApiError(`Cantidad inválida para "${p.name}"`);
+    }
+    if (usesStock(p) && p.stock < quantity) throw new ApiError(`No hay stock suficiente de "${p.name}"`);
     return { productId: p.id, name: p.name, price: p.price, quantity, imageUrl: p.imageUrl, category: p.category };
   });
   extraLines
-    .filter((l) => l.category !== 'Service')
+    .filter(usesStock)
     .forEach((l) => (db().products.find((x) => x.id === l.productId).stock -= l.quantity));
   const key = `${eventDate}#${deliveryTime}`;
   db().slots[key] = (db().slots[key] || 0) + 1;
@@ -218,7 +225,7 @@ export async function placeCustomOrder({ serviceType, items = [], peopleCount, e
     throw new ApiError('Las porciones van de ½ en ½, hasta 10 por persona');
   }
   const lines = items.map((i) => {
-    const p = db().products.find((x) => x.id === i.productId && x.category !== 'Service');
+    const p = db().products.find((x) => x.id === i.productId && isFood(x));
     if (!p) throw new ApiError('Un plato de tu menú ya no está disponible');
     return { productId: p.id, name: p.name, price: p.price, portions: i.portions, imageUrl: p.imageUrl };
   });

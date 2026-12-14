@@ -5,6 +5,7 @@ import { listIngredients, listRecipes } from '../api/backend';
 import { formatPrice, formatDate } from '../utils/format';
 import { shoppingList, formatQuantity, quickRanges } from '../shared/operations';
 import DateRangePicker from './DateRangePicker';
+import { servingOf } from '../shared/catalog';
 
 /** Panel → Compras: qué preparar y qué comprar para los pedidos de unas fechas. */
 export default function ShoppingList({ orders, onGoToCosts }) {
@@ -42,6 +43,9 @@ export default function ShoppingList({ orders, onGoToCosts }) {
       '',
       ...list.items.map((i) => `- ${i.name}: ${formatQuantity(i.quantity, i.unit)}`),
       '',
+      ...(list.equipment.length || list.waiters
+        ? ['Llevar al servicio:', ...list.equipment.map((e) => `- ${e.name}: ${e.quantity}`), ...(list.waiters ? [`- Garzones: ${list.waiters}`] : []), '']
+        : []),
       `Costo estimado: ${formatPrice(list.total)}`,
     ];
     try {
@@ -144,6 +148,29 @@ export default function ShoppingList({ orders, onGoToCosts }) {
             </ul>
           </section>
 
+          <section className="rounded-lg shadow-md p-6" aria-labelledby="take-title">
+            <h3 id="take-title" className="text-lg font-headline font-bold mb-1">Qué llevar al servicio</h3>
+            <p className="text-xs text-muted mb-3">Vajilla, manteles y garzones que pidieron los clientes.</p>
+            {list.equipment.length === 0 && !list.waiters ? (
+              <p className="text-sm italic">Ningún pedido pidió vajilla, manteles ni garzones: solo llevas la comida.</p>
+            ) : (
+              <ul className="grid sm:grid-cols-2 gap-x-6 gap-y-1 text-sm">
+                {list.equipment.map((e) => (
+                  <li key={e.productId} className="flex justify-between border-b border-secondary/40 py-1">
+                    <span>{e.name}</span>
+                    <strong>{e.quantity.toLocaleString('es-CL')}</strong>
+                  </li>
+                ))}
+                {list.waiters > 0 && (
+                  <li className="flex justify-between border-b border-secondary/40 py-1">
+                    <span>Garzones</span>
+                    <strong>{list.waiters}</strong>
+                  </li>
+                )}
+              </ul>
+            )}
+          </section>
+
           <section className="rounded-lg shadow-md p-6" aria-labelledby="ord-title">
             <h3 id="ord-title" className="text-lg font-headline font-bold mb-3">Pedidos incluidos</h3>
             <ul className="text-sm space-y-1">
@@ -151,7 +178,8 @@ export default function ShoppingList({ orders, onGoToCosts }) {
                 .sort((a, b) => a.eventDate.localeCompare(b.eventDate) || a.deliveryTime.localeCompare(b.deliveryTime))
                 .map((o) => (
                   <li key={o.id}>
-                    {formatDate(o.eventDate)} {o.deliveryTime} · {o.menuName} · {o.peopleCount} personas · {o.userName || o.userEmail}
+                    {formatDate(o.eventDate)} {o.deliveryTime} · {o.menuName} · {o.peopleCount} personas ·{' '}
+                    {servingOf(o)?.name || 'solo la comida'} · {o.userName || o.userEmail}
                   </li>
                 ))}
             </ul>

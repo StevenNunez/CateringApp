@@ -13,6 +13,7 @@ import {
 } from '../api/backend';
 import { formatPrice } from '../utils/format';
 import { categoryLabel } from '../constants/categories';
+import { isFood } from '../shared/catalog';
 import { INGREDIENT_UNITS, recipeUnit, toPurchaseUnit, productUnitCost } from '../shared/operations';
 
 const box = 'p-2 rounded-lg border border-secondary bg-background dark:bg-dark-background text-foreground dark:text-dark-foreground';
@@ -179,7 +180,7 @@ export default function CostsAdmin({ products }) {
   const dishes = products.filter((p) => p.category !== 'Service');
   const waiterProduct = products.find((p) => p.category === 'Service');
   const shown = dishes.filter((p) => p.name.toLowerCase().includes(filter.trim().toLowerCase()));
-  const withoutRecipe = dishes.filter((p) => !recipes[p.id]?.length).length;
+  const withoutRecipe = dishes.filter((p) => isFood(p) && !recipes[p.id]?.length).length;
 
   if (error) return <p className="text-center text-red-600">No se pudieron cargar los costos: {error}</p>;
   if (!ingredients) return <p className="text-center text-muted animate-pulse">Cargando costos…</p>;
@@ -302,7 +303,9 @@ export default function CostsAdmin({ products }) {
                     <span className="font-semibold">{p.name}</span>
                     <span className="block text-xs text-muted">{categoryLabel(p.category)} · se vende a {formatPrice(p.price)}</span>
                   </span>
-                  {unit == null ? (
+                  {unit == null && !isFood(p) ? (
+                    <span className="text-xs text-muted">Sin costo anotado</span>
+                  ) : unit == null ? (
                     <span className="text-xs px-2 py-1 rounded-full bg-amber-100 text-amber-900">Sin receta</span>
                   ) : (
                     <span className="text-sm text-right">

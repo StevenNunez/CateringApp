@@ -59,3 +59,15 @@ select 'Servicio de garzón',
        'Un garzón para servir, reponer y retirar durante el evento (hasta 5 horas). Sugerimos 1 cada 15 personas.',
        35000, 0, 'Service', false, false
 where not exists (select 1 from public.products where category = 'Service');
+
+-- Cómo se sirve: vajilla por persona ('Tableware', el cliente elige una) y
+-- montaje por unidad ('Rental'). Sin stock. Precios de ejemplo: se cambian en
+-- Panel → Productos.
+insert into public.products (name, description, price, stock, category, is_vegetarian, is_combo)
+select v.name, v.description, v.price, 0, v.category, false, false
+from (values
+  ('Desechables', 'Plato, cubiertos, vaso y servilleta desechables para cada persona.', 1500, 'Tableware'),
+  ('Vajilla completa', 'Plato de loza, cubiertos metálicos, vaso de vidrio y servilleta de género para cada persona. La retiramos después del evento.', 3500, 'Tableware'),
+  ('Mantel', 'Mantel para una mesa de hasta 8 personas. Lo retiramos después del evento.', 4000, 'Rental')
+) as v(name, description, price, category)
+where not exists (select 1 from public.products where category in ('Tableware', 'Rental'));

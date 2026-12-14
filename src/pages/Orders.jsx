@@ -12,6 +12,7 @@ import { formatPrice, formatLongDate, orderCode, sortByCreatedAtDesc } from '../
 import OrderProgress from '../components/OrderProgress';
 import MenuItemsList from '../components/MenuItemsList';
 import { serviceLabel, paymentSummary, DEPOSIT_PERCENT } from '../shared/pricing';
+import ServingLine from '../components/ServingLine';
 
 const PAYMENT_STYLE = {
   paid: 'bg-green-50 border-green-200 text-green-800',
@@ -248,6 +249,7 @@ function Orders() {
                   </ul>
                 )
               )}
+              {order.menuName && <ServingLine order={order} />}
               {order.extras?.length > 0 && (
                 <div className="mb-4">
                   <p className="text-sm font-semibold mb-1">Extras</p>

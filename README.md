@@ -97,4 +97,6 @@ Las cuentas están en `src/shared/operations.js` (mismas en la app real y en el 
 
 ## Pedidos
 
+**Cómo se sirve.** Al pedir, el cliente elige si es *solo la comida* o una vajilla por persona (categoría “Vajilla (por persona)”, p. ej. desechables o vajilla completa; una por pedido y se cobra por cada persona). Puede sumar montaje por unidad (categoría “Montaje”, p. ej. manteles: se sugiere uno por mesa de 8), bebidas (se avisa si el menú ya trae) y garzones, y ve una lista de **qué incluye su pedido**. Vajilla, montaje y garzones no usan stock. En el panel, **Compras** muestra además *qué llevar al servicio*. Los productos de ejemplo (Desechables, Vajilla completa, Mantel) se editan en Panel → Productos.
+
 El cliente elige un menú de la casa o **arma su propio menú** (`/arma-tu-menu`: platos y porciones por persona, desde 10 personas). En el pedido indica personas, fecha, hora y dirección, y puede sumar extras (bebidas, jugos, agua) y **garzones** (productos de la categoría “Servicios”, sin stock; se sugiere 1 cada 15 personas). Los administradores no hacen pedidos. Sin foto, menús y productos muestran una ilustración de su servicio o categoría (`public/img/ilustraciones`).

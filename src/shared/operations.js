@@ -6,6 +6,10 @@
  * Recetas: { [productId]: [{ ingredientId, quantity }] } donde quantity es lo
  * que lleva UNA porción, en gramos (ingrediente por kg), ml (por litro) o
  * unidades.
+ *
+ * Vajilla ('Tableware') y montaje ('Rental') también pueden tener receta
+ * (p. ej. el kit desechable: plato, cubiertos, vaso y servilleta); si no la
+ * tienen, no se avisa: puede ser vajilla propia que se lleva y se retira.
  */
 
 export const INGREDIENT_UNITS = [
@@ -21,6 +25,9 @@ export const recipeUnit = (unit) => UNIT[unit]?.recipe || unit;
 export const toPurchaseUnit = (quantity, unit) => Number(quantity) / (UNIT[unit]?.per || 1);
 
 const isService = (line) => line.category === 'Service';
+const NON_FOOD_EQUIPMENT = ['Tableware', 'Rental'];
+/** Las líneas del menú no traen categoría: son comida. */
+const isFoodLine = (line) => !line.category || !['Service', ...NON_FOOD_EQUIPMENT].includes(line.category);
 const inRange = (date, from, to) => (!from || date >= from) && (!to || date <= to);
 
 /** Pedidos que cuentan: los no cancelados con fecha del evento en el rango. */
@@ -31,13 +38,13 @@ export function ordersInRange(orders, from, to) {
 /** Porciones de cada producto que hay que preparar en un pedido. */
 export function orderPortions(order) {
   const out = new Map();
-  const add = (id, name, n) => {
-    const prev = out.get(id) || { productId: id, name, portions: 0 };
+  const add = (id, name, n, food) => {
+    const prev = out.get(id) || { productId: id, name, portions: 0, food };
     prev.portions += n;
     out.set(id, prev);
   };
-  (order.items || []).forEach((i) => add(i.productId, i.name, Number(i.portions) * order.peopleCount));
-  (order.extras || []).filter((e) => !isService(e)).forEach((e) => add(e.productId, e.name, Number(e.quantity)));
+  (order.items || []).forEach((i) => add(i.productId, i.name, Number(i.portions) * order.peopleCount, true));
+  (order.extras || []).filter((e) => !isService(e)).forEach((e) => add(e.productId, e.name, Number(e.quantity), isFoodLine(e)));
   return [...out.values()];
 }
 
@@ -61,8 +68,8 @@ export function orderCost(order, { recipes, ingredientsById, waiterCost = 0 }) {
   const withoutRecipe = [];
   orderPortions(order).forEach((p) => {
     const unit = productUnitCost(p.productId, recipes, ingredientsById);
-    if (unit == null) withoutRecipe.push(p.name);
-    else ingredients += unit * p.portions;
+    if (unit != null) ingredients += unit * p.portions;
+    else if (p.food) withoutRecipe.push(p.name);
   });
   const waiters = orderWaiters(order) * waiterCost;
   return {
@@ -75,8 +82,9 @@ export function orderCost(order, { recipes, ingredientsById, waiterCost = 0 }) {
 
 /**
  * Lista de compras de los pedidos de un rango de fechas.
- * Devuelve qué preparar (porciones por plato), qué comprar (cantidades en
- * kg/l/un con su costo) y los platos que todavía no tienen receta.
+ * Devuelve qué preparar (porciones por plato), qué llevar (vajilla, manteles,
+ * garzones), qué comprar (cantidades en kg/l/un con su costo) y los platos que
+ * todavía no tienen receta.
  */
 export function shoppingList({ orders, ingredients, recipes, from, to }) {
   const day = ordersInRange(orders, from, to);
@@ -85,7 +93,7 @@ export function shoppingList({ orders, ingredients, recipes, from, to }) {
   const dishes = new Map();
   day.forEach((o) =>
     orderPortions(o).forEach((p) => {
-      const prev = dishes.get(p.productId) || { productId: p.productId, name: p.name, portions: 0 };
+      const prev = dishes.get(p.productId) || { productId: p.productId, name: p.name, portions: 0, food: p.food };
       prev.portions += p.portions;
       dishes.set(p.productId, prev);
     })
@@ -96,7 +104,7 @@ export function shoppingList({ orders, ingredients, recipes, from, to }) {
   dishes.forEach((d) => {
     const recipe = recipes[d.productId];
     if (!recipe?.length) {
-      withoutRecipe.push(d.name);
+      if (d.food) withoutRecipe.push(d.name);
       return;
     }
     recipe.forEach((r) => {
@@ -123,7 +131,12 @@ export function shoppingList({ orders, ingredients, recipes, from, to }) {
     people: day.reduce((s, o) => s + o.peopleCount, 0),
     waiters: day.reduce((s, o) => s + orderWaiters(o), 0),
     dishes: [...dishes.values()]
+      .filter((d) => d.food)
       .map((d) => ({ ...d, portions: Math.round(d.portions * 10) / 10 }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'es')),
+    equipment: [...dishes.values()]
+      .filter((d) => !d.food)
+      .map((d) => ({ productId: d.productId, name: d.name, quantity: d.portions }))
       .sort((a, b) => a.name.localeCompare(b.name, 'es')),
     items,
     total: items.reduce((s, i) => s + i.cost, 0),

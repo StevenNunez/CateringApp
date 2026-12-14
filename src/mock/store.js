@@ -5,7 +5,7 @@
 import catalog from './products.json';
 import sampleMenus from './menus.json';
 
-const KEY = 'cateringapp-mock-v3';
+const KEY = 'cateringapp-mock-v4';
 
 export const MOCK_PASSWORD = 'Demo1234';
 const SEED_USERS = [

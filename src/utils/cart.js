@@ -3,7 +3,8 @@
  * recalcula la base al confirmar. Es un menú de la carta o uno armado por el cliente:
  *   { menuId, peopleCount, extras: { [productId]: cantidad } }
  *   { custom: { serviceType, items: { [productId]: porciones } }, peopleCount, extras }
- * Los garzones van como extras (productos de la categoría 'Service').
+ * Los garzones y manteles van como extras. `serving` es cómo se sirve: el id de
+ * un producto de vajilla ('Tableware', se cobra por persona) o 'none' (solo la comida).
  */
 import { CUSTOM_MIN_PEOPLE } from '../shared/pricing';
 
@@ -37,6 +38,7 @@ export function chooseMenu(menu) {
     menuId: menu.id,
     peopleCount: Math.max(people, menu.minPeople || 1),
     extras: prev?.extras || {},
+    serving: prev?.serving,
   });
 }
 
@@ -48,6 +50,7 @@ export function chooseCustomMenu(custom) {
     custom,
     peopleCount: Math.max(people, CUSTOM_MIN_PEOPLE),
     extras: prev?.extras || {},
+    serving: prev?.serving,
   });
 }
 

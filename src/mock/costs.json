@@ -27,7 +27,11 @@
     ["Pan ciabatta", "un", 350],
     ["Pan frica", "un", 250],
     ["Pan de hamburguesa", "un", 300],
-    ["Bebida en lata", "un", 700]
+    ["Bebida en lata", "un", 700],
+    ["Plato desechable", "un", 120],
+    ["Cubiertos desechables (set)", "un", 90],
+    ["Vaso desechable", "un", 50],
+    ["Servilleta", "un", 10]
   ],
   "recipes": {
     "Sandwich de Lomo Saltado": [["Carne de vacuno (lomo)", 120], ["Cebolla", 50], ["Tomate", 50], ["Papa", 100], ["Aceite", 15], ["Salsa de soya", 10], ["Pan ciabatta", 1]],
@@ -42,6 +46,7 @@
     "Sándwich Chacarero": [["Carne de vacuno (lomo)", 120], ["Porotos verdes", 50], ["Tomate", 50], ["Aceite", 10], ["Pan frica", 1]],
     "Hamburguesa": [["Carne molida", 150], ["Tomate", 30], ["Lechuga", 0.1], ["Pan de hamburguesa", 1]],
     "cocacola": [["Bebida en lata", 1]],
-    "Pollo Crispy": [["Pollo", 180], ["Aceite", 40], ["Papa", 150]]
+    "Pollo Crispy": [["Pollo", 180], ["Aceite", 40], ["Papa", 150]],
+    "Desechables": [["Plato desechable", 1], ["Cubiertos desechables (set)", 1], ["Vaso desechable", 1], ["Servilleta", 2]]
   }
 }

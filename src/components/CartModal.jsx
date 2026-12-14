@@ -2,25 +2,66 @@ import { useState, useEffect, useContext, useRef, useMemo } from 'react';
 import { AuthContext } from '../contexts/AuthContext';
 import { Link, useNavigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
-import { ShoppingCart, Minus, Plus, X, Calendar, Clock, MapPin, Users, ChevronDown, Trash2, ConciergeBell } from 'lucide-react';
+import { ShoppingCart, Minus, Plus, X, Calendar, Clock, MapPin, Users, ChevronDown, Trash2, ConciergeBell, UtensilsCrossed, CupSoda, Check, Info } from 'lucide-react';
 import { listMenus, listProducts, getAvailableTimes, placeOrder, placeCustomOrder, isAuthError } from '../api/backend';
 import { formatPrice, parseLocalDate, toLocalDateString } from '../utils/format';
 import { readCart, writeCart, clearCart } from '../utils/cart';
 import { menuPricePerPerson, serviceLabel, depositAmount, DEPOSIT_PERCENT, CUSTOM_MIN_PEOPLE, suggestedWaiters } from '../shared/pricing';
 import { categoryLabel } from '../constants/categories';
 import MenuItemsList from './MenuItemsList';
+import { SERVICE, TABLEWARE, RENTAL, isFood, suggestedTablecloths } from '../shared/catalog';
 
 const inputClass = (invalid) =>
   `pl-10 p-3 border rounded-lg bg-background text-foreground focus:ring-2 focus:ring-primary w-full transition ${
     invalid ? 'border-red-500' : 'border-secondary'
   }`;
 
-/** Orden de los extras: primero lo que más se agrega (bebidas), después el resto. */
-const EXTRA_ORDER = ['Beverages', 'Desserts', 'Breakfast', 'Lunch', 'Dinner', 'Combos']; // 'Service' va aparte (garzones)
+/** Orden de los otros extras (bebidas, vajilla y garzones tienen su sección). */
+const EXTRA_ORDER = ['Desserts', 'Breakfast', 'Lunch', 'Dinner', 'Combos'];
 const extraRank = (c) => {
   const i = EXTRA_ORDER.indexOf(c);
   return i < 0 ? EXTRA_ORDER.length : i;
 };
+
+/** Botones − cantidad + para un producto. */
+function Stepper({ product, value, onChange, max = 1000, unitLabel }) {
+  return (
+    <div className="flex items-center gap-2">
+      <button
+        type="button"
+        onClick={() => onChange(value - 1)}
+        disabled={value === 0}
+        className="p-1.5 bg-secondary rounded-md hover:bg-primary disabled:opacity-40"
+        aria-label={`Quitar una unidad de ${product.name}`}
+      >
+        <Minus className="w-4 h-4" />
+      </button>
+      <span className="min-w-8 text-center text-sm font-medium tabular-nums" aria-live="polite">
+        {value}
+        {unitLabel ? ` ${unitLabel}` : ''}
+      </span>
+      <button
+        type="button"
+        onClick={() => onChange(value + 1)}
+        disabled={value >= max}
+        className="p-1.5 bg-secondary rounded-md hover:bg-primary disabled:opacity-40"
+        aria-label={`Agregar una unidad de ${product.name}`}
+      >
+        <Plus className="w-4 h-4" />
+      </button>
+    </div>
+  );
+}
+
+/** Una línea de "Qué incluye tu pedido". */
+function Included({ ok, children }) {
+  return (
+    <li className="flex gap-2">
+      {ok ? <Check className="w-4 h-4 mt-0.5 text-green-700 shrink-0" aria-label="Incluido" /> : <X className="w-4 h-4 mt-0.5 text-muted shrink-0" aria-label="No incluido" />}
+      <span className={ok ? '' : 'text-muted'}>{children}</span>
+    </li>
+  );
+}
 
 function CartModal({ isOpen, onClose }) {
   const { user, loading: authLoading } = useContext(AuthContext);
@@ -132,30 +173,44 @@ function CartModal({ isOpen, onClose }) {
     }
     return menus.find((m) => m.id === cart?.menuId) || null;
   }, [menus, products, cart]);
-  const waiter = useMemo(() => products.find((p) => p.category === 'Service') || null, [products]);
+  const waiter = useMemo(() => products.find((p) => p.category === SERVICE) || null, [products]);
+  const servingOptions = useMemo(() => products.filter((p) => p.category === TABLEWARE).sort((a, b) => a.price - b.price), [products]);
+  const rentals = useMemo(() => products.filter((p) => p.category === RENTAL).sort((a, b) => a.name.localeCompare(b.name, 'es')), [products]);
   const menuProductIds = useMemo(() => new Set(menu?.items.map((i) => i.productId)), [menu]);
+  const menuDrinks = useMemo(() => (menu?.items || []).filter((i) => i.product?.category === 'Beverages'), [menu]);
+  const drinkOptions = useMemo(
+    () => products.filter((p) => p.category === 'Beverages' && !menuProductIds.has(p.id)).sort((a, b) => a.name.localeCompare(b.name, 'es')),
+    [products, menuProductIds]
+  );
   const extraOptions = useMemo(
     () =>
       products
-        .filter((p) => !menuProductIds.has(p.id) && p.category !== 'Service')
+        .filter((p) => !menuProductIds.has(p.id) && isFood(p) && p.category !== 'Beverages')
         .sort((a, b) => extraRank(a.category) - extraRank(b.category) || a.name.localeCompare(b.name, 'es')),
     [products, menuProductIds]
   );
+  // Vajilla: una forma de servir por pedido (o "solo la comida"), por persona.
+  const serving = cart?.serving === 'none' ? 'none' : servingOptions.find((p) => p.id === cart?.serving) || null;
   const extras = useMemo(
     () =>
       Object.entries(cart?.extras || {})
         .map(([productId, quantity]) => ({ product: products.find((p) => p.id === productId), quantity }))
-        .filter((e) => e.product && e.quantity > 0),
+        .filter((e) => e.product && e.quantity > 0 && e.product.category !== TABLEWARE),
     [cart, products]
   );
 
   const people = parseInt(cart?.peopleCount, 10) || 0;
   const perPerson = menu ? menuPricePerPerson(menu) : 0;
   const menuTotal = perPerson * people;
-  const extrasSum = extras.reduce((s, e) => s + e.product.price * e.quantity, 0);
+  const servingSum = serving && serving !== 'none' ? serving.price * people : 0;
+  const extrasSum = extras.reduce((s, e) => s + e.product.price * e.quantity, 0) + servingSum;
   const waiters = waiter ? cart?.extras?.[waiter.id] || 0 : 0;
-  const otherExtras = extras.filter((e) => e.product.category !== 'Service');
-  const otherExtrasSum = otherExtras.reduce((s, e) => s + e.product.price * e.quantity, 0);
+  const sumOf = (list) => list.reduce((s, e) => s + e.product.price * e.quantity, 0);
+  const drinks = extras.filter((e) => e.product.category === 'Beverages');
+  const rentalLines = extras.filter((e) => e.product.category === RENTAL);
+  const otherExtras = extras.filter((e) => isFood(e.product) && e.product.category !== 'Beverages');
+  const otherExtrasSum = sumOf(otherExtras);
+  const needsServing = servingOptions.length > 0 && !serving;
   const total = menuTotal + extrasSum;
   const deposit = depositAmount(total);
   const payNow = paymentPlan === 'full' ? total : deposit;
@@ -167,7 +222,8 @@ function CartModal({ isOpen, onClose }) {
     writeCart(next);
   };
   const setExtra = (product, quantity) => {
-    const q = Math.max(0, Math.min(quantity, product.category === 'Service' ? 100 : product.stock, 1000));
+    const limit = product.category === SERVICE ? 100 : product.category === RENTAL ? 1000 : product.stock;
+    const q = Math.max(0, Math.min(quantity, limit, 1000));
     const next = { ...(cart.extras || {}) };
     if (q > 0) next[product.id] = q;
     else delete next[product.id];
@@ -176,12 +232,14 @@ function CartModal({ isOpen, onClose }) {
 
   const handleCheckout = async () => {
     if (!menu) return;
-    if (!eventDate || !deliveryTime || !address.trim() || peopleInvalid) {
+    if (!eventDate || !deliveryTime || !address.trim() || peopleInvalid || needsServing) {
       setTriedSubmit(true);
       toast.error(
         peopleInvalid && people > 0 && people < menu.minPeople
           ? `${menu.custom ? 'Los menús a tu medida son' : 'Este menú es'} para ${menu.minPeople} personas o más.`
-          : 'Completa los datos marcados en rojo.'
+          : needsServing && eventDate && deliveryTime && address.trim() && !peopleInvalid
+            ? 'Elige cómo se sirve la comida (vajilla o solo la comida).'
+            : 'Completa los datos marcados en rojo.'
       );
       return;
     }
@@ -197,7 +255,10 @@ function CartModal({ isOpen, onClose }) {
         eventDate,
         deliveryTime,
         address: address.trim(),
-        extras: extras.map((e) => ({ productId: e.product.id, quantity: e.quantity })),
+        extras: [
+          ...extras.map((e) => ({ productId: e.product.id, quantity: e.quantity })),
+          ...(serving && serving !== 'none' ? [{ productId: serving.id, quantity: people }] : []),
+        ],
         paymentPlan,
       };
       const result = menu.custom
@@ -258,7 +319,7 @@ function CartModal({ isOpen, onClose }) {
       >
         <div className="p-6 border-b border-secondary">
           <h2 className="text-2xl font-headline font-bold">Tu pedido</h2>
-          <p className="text-sm text-muted">Personas, extras, fecha y lugar de tu evento</p>
+          <p className="text-sm text-muted">Personas, cómo se sirve, bebidas, fecha y lugar</p>
           <button
             onClick={onClose}
             ref={closeRef}
@@ -338,6 +399,95 @@ function CartModal({ isOpen, onClose }) {
                 )}
               </div>
 
+              {/* Cómo se sirve */}
+              {servingOptions.length > 0 && (
+                <fieldset
+                  aria-label="Cómo se sirve"
+                  className={`rounded-lg border p-4 space-y-2 ${triedSubmit && needsServing ? 'border-red-500' : 'border-secondary'}`}
+                >
+                  <legend className="px-1 font-medium flex items-center gap-2">
+                    <UtensilsCrossed className="w-5 h-5 text-primary" aria-hidden="true" /> ¿Cómo se sirve?
+                  </legend>
+                  <p className="text-xs text-muted">La comida llega lista para servir. Elige si también llevamos platos, cubiertos, vasos y servilletas.</p>
+                  {[{ id: 'none', name: 'Solo la comida', description: 'Tú pones platos, cubiertos, vasos y servilletas.', price: 0 }, ...servingOptions].map((o) => {
+                    const checked = o.id === 'none' ? serving === 'none' : serving?.id === o.id;
+                    return (
+                      <label
+                        key={o.id}
+                        className={`flex gap-3 rounded-lg border p-3 cursor-pointer ${checked ? 'border-primary bg-primary/10' : 'border-secondary'}`}
+                      >
+                        <input type="radio" name="serving" checked={checked} onChange={() => update({ serving: o.id })} className="mt-1" />
+                        <span className="flex-1">
+                          <span className="flex justify-between gap-2">
+                            <span className="font-medium">{o.name}</span>
+                            <span className="text-sm whitespace-nowrap">{o.price ? `${formatPrice(o.price)} c/persona` : 'Sin costo'}</span>
+                          </span>
+                          {o.description && <span className="block text-xs text-muted">{o.description}</span>}
+                          {checked && o.price > 0 && people > 0 && (
+                            <span className="block text-xs font-medium mt-1">
+                              Para {people} personas: {formatPrice(o.price * people)}
+                            </span>
+                          )}
+                        </span>
+                      </label>
+                    );
+                  })}
+                  {triedSubmit && needsServing && <p className="text-sm text-red-600">Elige una opción.</p>}
+                  {rentals.map((p) => {
+                    const q = cart.extras?.[p.id] || 0;
+                    const tip = /mantel/i.test(p.name) ? suggestedTablecloths(people) : 0;
+                    return (
+                      <div key={p.id} className="flex items-center gap-3 pt-2 border-t border-secondary" aria-label={`Montaje ${p.name}`}>
+                        <div className="flex-1 min-w-0">
+                          <p className="font-medium">{p.name}</p>
+                          <p className="text-xs text-muted">
+                            {p.description ? `${p.description} ` : ''}
+                            {formatPrice(p.price)} c/u.
+                          </p>
+                          {tip > 0 && q !== tip && (
+                            <button type="button" onClick={() => setExtra(p, tip)} className="text-xs text-primary font-medium hover:underline">
+                              Usar sugerencia ({tip}, una por mesa de 8)
+                            </button>
+                          )}
+                        </div>
+                        <Stepper product={p} value={q} onChange={(n) => setExtra(p, n)} />
+                      </div>
+                    );
+                  })}
+                </fieldset>
+              )}
+
+              {/* Bebidas */}
+              {(drinkOptions.length > 0 || menuDrinks.length > 0) && (
+                <section aria-label="Bebidas" className="rounded-lg border border-secondary p-4">
+                  <p className="font-medium flex items-center gap-2">
+                    <CupSoda className="w-5 h-5 text-primary" aria-hidden="true" /> Bebidas
+                  </p>
+                  <p className="text-xs text-muted">
+                    {menuDrinks.length > 0
+                      ? `Tu menú ya trae ${menuDrinks.map((i) => i.product.name).join(' y ')} para cada persona. Puedes sumar más.`
+                      : `Tu menú no trae bebidas.${people > 0 ? ` Calcula al menos ${people} (una por persona).` : ''}`}
+                  </p>
+                  <ul className="mt-2 divide-y divide-secondary">
+                    {drinkOptions.map((p) => {
+                      const q = cart.extras?.[p.id] || 0;
+                      return (
+                        <li key={p.id} className="flex items-center gap-3 py-2" aria-label={`Bebida ${p.name}`}>
+                          <div className="flex-1 min-w-0">
+                            <p className="truncate">{p.name}</p>
+                            <p className="text-xs text-muted">
+                              {formatPrice(p.price)} c/u
+                              {p.stock === 0 && <span className="text-red-600"> · sin stock</span>}
+                            </p>
+                          </div>
+                          <Stepper product={p} value={q} onChange={(n) => setExtra(p, n)} max={p.stock} />
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </section>
+              )}
+
               {/* Garzones */}
               {waiter && (
                 <section aria-label="Servicio de garzones" className="rounded-lg border border-secondary p-4">
@@ -373,7 +523,7 @@ function CartModal({ isOpen, onClose }) {
                       >
                         <Minus className="w-4 h-4" />
                       </button>
-                      <span className="w-14 text-center text-sm font-medium" aria-live="polite">
+                      <span className="min-w-14 whitespace-nowrap text-center text-sm font-medium" aria-live="polite">
                         {waiters} {waiters === 1 ? 'garzón' : 'garzones'}
                       </span>
                       <button
@@ -398,7 +548,7 @@ function CartModal({ isOpen, onClose }) {
                 >
                   <span>
                     <span className="font-medium">Agregar extras</span>
-                    <span className="block text-xs text-muted">Jugos, bebidas, agua u otros productos que no trae el menú</span>
+                    <span className="block text-xs text-muted">Postres u otros platos que no trae el menú</span>
                   </span>
                   <span className="flex items-center gap-2 text-sm">
                     {otherExtras.length > 0 && <span className="font-semibold">{formatPrice(otherExtrasSum)}</span>}
@@ -517,6 +667,44 @@ function CartModal({ isOpen, onClose }) {
                 </div>
               </section>
 
+              {/* Qué incluye */}
+              <section aria-label="Qué incluye tu pedido" className="rounded-lg bg-secondary/40 p-4">
+                <p className="font-medium flex items-center gap-2 mb-2">
+                  <Info className="w-5 h-5 text-primary" aria-hidden="true" /> Qué incluye tu pedido
+                </p>
+                <ul className="space-y-1 text-sm">
+                  <Included ok>
+                    {menu.name} para {people || 0} personas, lista para servir
+                  </Included>
+                  <Included ok>Entrega en tu dirección{eventDate && deliveryTime ? ` el ${eventDate.split('-').reverse().join('-')} a las ${deliveryTime}` : ''}</Included>
+                  {servingOptions.length > 0 && (
+                    <Included ok={serving && serving !== 'none'}>
+                      {serving && serving !== 'none'
+                        ? `${serving.name} para ${people || 0} personas`
+                        : serving === 'none'
+                          ? 'Platos, cubiertos, vasos y servilletas: los pones tú'
+                          : 'Vajilla: elige arriba cómo se sirve'}
+                    </Included>
+                  )}
+                  {rentals.length > 0 && (
+                    <Included ok={rentalLines.length > 0}>
+                      {rentalLines.length > 0 ? rentalLines.map((e) => `${e.quantity} × ${e.product.name}`).join(', ') : 'Sin manteles'}
+                    </Included>
+                  )}
+                  <Included ok={menuDrinks.length > 0 || drinks.length > 0}>
+                    {[
+                      ...menuDrinks.map((i) => `${i.product.name} (en el menú)`),
+                      ...drinks.map((e) => `${e.quantity} × ${e.product.name}`),
+                    ].join(', ') || 'Sin bebidas'}
+                  </Included>
+                  {waiter && (
+                    <Included ok={waiters > 0}>
+                      {waiters > 0 ? `${waiters} ${waiters === 1 ? 'garzón' : 'garzones'} para servir y retirar` : 'Sin garzones: tú sirves'}
+                    </Included>
+                  )}
+                </ul>
+              </section>
+
               {/* Pago */}
               <fieldset className="space-y-2">
                 <legend className="text-lg font-headline font-semibold mb-2">Forma de pago</legend>
@@ -547,6 +735,26 @@ function CartModal({ isOpen, onClose }) {
                 </span>
                 <span>{formatPrice(menuTotal)}</span>
               </div>
+              {servingSum > 0 && (
+                <div className="flex justify-between">
+                  <span>
+                    {serving.name}: {formatPrice(serving.price)} × {people}
+                  </span>
+                  <span>{formatPrice(servingSum)}</span>
+                </div>
+              )}
+              {rentalLines.length > 0 && (
+                <div className="flex justify-between">
+                  <span>Montaje ({rentalLines.map((e) => `${e.quantity} × ${e.product.name}`).join(', ')})</span>
+                  <span>{formatPrice(sumOf(rentalLines))}</span>
+                </div>
+              )}
+              {drinks.length > 0 && (
+                <div className="flex justify-between">
+                  <span>Bebidas ({drinks.reduce((s, e) => s + e.quantity, 0)})</span>
+                  <span>{formatPrice(sumOf(drinks))}</span>
+                </div>
+              )}
               {otherExtras.length > 0 && (
                 <div className="flex justify-between">
                   <span>Extras ({otherExtras.reduce((s, e) => s + e.quantity, 0)})</span>

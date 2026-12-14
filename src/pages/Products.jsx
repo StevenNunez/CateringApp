@@ -2,7 +2,7 @@ import { useState, useEffect, useContext, useMemo } from 'react';
 import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { AuthContext } from '../contexts/AuthContext';
 import { toast } from 'react-toastify';
-import { Check, Users, Search } from 'lucide-react';
+import { Check, Users, Search, ChefHat, Truck, UtensilsCrossed, ConciergeBell } from 'lucide-react';
 import { useMenus } from '../hooks/useMenus';
 import { formatPrice } from '../utils/format';
 import ProductImage from '../components/ProductImage';
@@ -56,9 +56,23 @@ function Products() {
     <div className="container mx-auto px-4 py-8 md:py-16 font-sans bg-background text-foreground">
       <h2 className="text-3xl md:text-4xl font-headline font-bold text-center mb-3 animate-fade-in">Nuestros Menús</h2>
       <p className="text-center text-muted max-w-2xl mx-auto mb-8">
-        Elige el servicio y el menú para tu evento. Después indicas cuántas personas son, la fecha y el lugar, y puedes
-        sumar bebidas, jugos o agua. Pagas el {DEPOSIT_PERCENT}% al reservar y el resto el día de la entrega.
+        Elige el servicio y el menú para tu evento. Después indicas cuántas personas son, cómo se sirve, la fecha y el
+        lugar. Pagas el {DEPOSIT_PERCENT}% al reservar y el resto el día de la entrega.
       </p>
+      <section aria-label="Qué incluye" className="max-w-3xl mx-auto mb-8 grid grid-cols-2 md:grid-cols-4 gap-3 text-sm">
+        {[
+          [ChefHat, 'Comida lista para servir', 'Incluida en el menú'],
+          [Truck, 'Entrega en tu dirección', 'Incluida, a la hora que elijas'],
+          [UtensilsCrossed, 'Vajilla y manteles', 'Opcional: desechables o vajilla completa'],
+          [ConciergeBell, 'Bebidas y garzones', 'Opcional: los sumas al pedir'],
+        ].map(([Icon, title, hint]) => (
+          <div key={title} className="rounded-lg border border-secondary p-3 text-center">
+            <Icon className="w-6 h-6 mx-auto text-primary mb-1" aria-hidden="true" />
+            <p className="font-semibold">{title}</p>
+            <p className="text-xs text-muted">{hint}</p>
+          </div>
+        ))}
+      </section>
       <div className="max-w-2xl mx-auto mb-6 flex flex-col sm:flex-row items-center justify-center gap-3 text-center">
         <span className="text-sm">¿Quieres elegir tú los platos?</span>
         <Link to="/arma-tu-menu" className="px-4 py-2 rounded-full border-2 border-primary font-semibold hover:bg-primary">

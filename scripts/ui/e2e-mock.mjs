@@ -112,6 +112,17 @@ await run('Escritorio', { viewport: { width: 1366, height: 850 } }, [
     await p.getByRole('button', { name: 'Confirmar pedido' }).click();
     await p.getByText('Completa los datos marcados en rojo').first().waitFor();
     await p.locator('#address.border-red-500').waitFor();
+    await p.locator('fieldset[aria-label="Cómo se sirve"].border-red-500').waitFor();
+  }],
+  ['el cliente ve qué incluye su pedido y elige cómo se sirve', async (p) => {
+    const incl = p.locator('section[aria-label="Qué incluye tu pedido"]');
+    await incl.getByText('Almuerzo Peruano para 25 personas, lista para servir').waitFor();
+    await incl.getByText('Vajilla: elige arriba cómo se sirve').waitFor();
+    await incl.getByText('Chicha Morada (en el menú)', { exact: true }).waitFor();
+    await p.getByText('Tu menú ya trae Chicha Morada para cada persona').waitFor();
+    await p.getByRole('radio', { name: /Solo la comida/ }).check();
+    await incl.getByText('Platos, cubiertos, vasos y servilletas: los pones tú').waitFor();
+    await incl.getByText('Sin garzones: tú sirves').waitFor();
   }],
   ['el pedido se crea con menú, extras y pago pendiente', async (p) => {
     await p.fill('#eventDate', eventDate);
@@ -125,6 +136,7 @@ await run('Escritorio', { viewport: { width: 1366, height: 850 } }, [
     await card.getByText('Almuerzo Peruano').waitFor();
     await card.getByText('2 × cocacola').waitFor();
     await card.getByText('Abono del 50% pendiente').waitFor();
+    await card.getByText('solo la comida (tú pones platos, cubiertos y vasos)').waitFor();
     await card.getByText(money(DEPOSIT)).first().waitFor();
     await p.locator('[aria-label="Abrir tu pedido"]').first().waitFor();
   }],
@@ -208,6 +220,11 @@ await run('Arma tu menú, garzones y admin', {}, [
     await modal.getByRole('button', { name: 'Usar sugerencia (1)' }).click();
     await modal.getByText(`Garzones: ${money(35000)} × 1`).waitFor();
     await modal.getByText(money(15000 * 10 + 35000)).first().waitFor();
+    await modal.getByRole('radio', { name: /Desechables/ }).check();
+    await modal.getByText(`Para 10 personas: ${money(1500 * 10)}`).waitFor();
+    const mantel = modal.locator('[aria-label="Montaje Mantel"]');
+    await mantel.getByRole('button', { name: 'Usar sugerencia (2, una por mesa de 8)' }).click();
+    await modal.getByText(money(15000 * 10 + 35000 + 1500 * 10 + 4000 * 2)).first().waitFor();
     await p.fill('#eventDate', eventDate);
     await p.locator('#deliveryTime option[value="14:00"]').waitFor({ state: 'attached' });
     await p.selectOption('#deliveryTime', '14:00');
@@ -217,7 +234,8 @@ await run('Arma tu menú, garzones y admin', {}, [
     const card = p.locator('[aria-label^="Pedido #"]').first();
     await card.getByText('Menú a tu medida').waitFor();
     await card.getByText('1 × Servicio de garzón').waitFor();
-    await card.getByRole('button', { name: `Pagar ${money((15000 * 10 + 35000) / 2)} con Mercado Pago` }).waitFor();
+    await card.getByText('Desechables para 10 personas').waitFor();
+    await card.getByRole('button', { name: `Pagar ${money((15000 * 10 + 35000 + 15000 + 8000) / 2)} con Mercado Pago` }).waitFor();
     await card.getByRole('button', { name: 'Pagar por transferencia' }).waitFor();
   }],
   ['el admin ve los menús pero no puede pedir, y los datos bancarios se validan', async (p) => {
@@ -253,6 +271,11 @@ await run('Arma tu menú, garzones y admin', {}, [
       await row(name).getByText(qty, { exact: true }).waitFor({ timeout: 5000 });
     }
     await p.locator('li', { hasText: 'Chicha Morada' }).getByText('10 porciones').waitFor();
+    await row('Plato desechable').getByText('10 un', { exact: true }).waitFor(); // del kit desechable
+    const take = p.locator('section', { has: p.getByRole('heading', { name: 'Qué llevar al servicio' }) });
+    for (const [name, n] of [['Desechables', '10'], ['Mantel', '2'], ['Garzones', '1']]) {
+      await take.locator('li', { hasText: name }).getByText(n, { exact: true }).waitFor();
+    }
     await p.getByRole('button', { name: 'Copiar lista' }).waitFor();
   }],
   ['el admin ve cuánto le queda realmente', async (p) => {

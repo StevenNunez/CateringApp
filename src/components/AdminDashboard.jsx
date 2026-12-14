@@ -28,7 +28,9 @@ import PaymentSettingsAdmin from './PaymentSettingsAdmin';
 import ShoppingList from './ShoppingList';
 import FinanceAdmin from './FinanceAdmin';
 import CostsAdmin from './CostsAdmin';
+import ServingLine from './ServingLine';
 import { canCustomersPay } from '../shared/payments';
+import { usesStock } from '../shared/catalog';
 import MenuItemsList from './MenuItemsList';
 import { serviceLabel, paymentSummary, DEPOSIT_PERCENT } from '../shared/pricing';
 
@@ -585,7 +587,7 @@ function AdminDashboard() {
                   <h3 className="text-xl font-headline font-semibold mb-2">{product.name}</h3>
                   <p className="text-muted dark:text-dark-muted">{formatPrice(product.price)}</p>
                   <p className="text-muted dark:text-dark-muted">
-                    {product.category === 'Service' ? 'Servicio (sin stock)' : `Stock: ${product.stock}`}
+                    {usesStock(product) ? `Stock: ${product.stock}` : 'Sin stock (servicio o arriendo)'}
                   </p>
                   <p className="text-muted dark:text-dark-muted">Categoría: {categoryLabel(product.category)}</p>
                   {product.isVegetarian && (
@@ -784,6 +786,7 @@ function AdminDashboard() {
                           ))}
                         </ul>
                       )}
+                      {order.menuName && <ServingLine order={order} forAdmin />}
                       {order.extras?.length > 0 && (
                         <div>
                           <p className="font-semibold text-sm">Extras</p>

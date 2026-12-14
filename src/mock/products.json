@@ -163,5 +163,38 @@
     "isVegetarian": false,
     "isCombo": false,
     "sourceImageUrl": null
+  },
+  {
+    "sourceId": "tbl-desechables",
+    "name": "Desechables",
+    "description": "Plato, cubiertos, vaso y servilleta desechables para cada persona.",
+    "price": 1500,
+    "stock": 0,
+    "category": "Tableware",
+    "isVegetarian": false,
+    "isCombo": false,
+    "sourceImageUrl": null
+  },
+  {
+    "sourceId": "tbl-vajilla",
+    "name": "Vajilla completa",
+    "description": "Plato de loza, cubiertos metálicos, vaso de vidrio y servilleta de género para cada persona. La retiramos después del evento.",
+    "price": 3500,
+    "stock": 0,
+    "category": "Tableware",
+    "isVegetarian": false,
+    "isCombo": false,
+    "sourceImageUrl": null
+  },
+  {
+    "sourceId": "rnt-mantel",
+    "name": "Mantel",
+    "description": "Mantel para una mesa de hasta 8 personas. Lo retiramos después del evento.",
+    "price": 4000,
+    "stock": 0,
+    "category": "Rental",
+    "isVegetarian": false,
+    "isCombo": false,
+    "sourceImageUrl": null
   }
 ]

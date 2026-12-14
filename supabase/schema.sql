@@ -232,7 +232,9 @@ create or replace function public.custom_menu_min_people() returns int language 
 -- nadie lo llama directo): valida, ocupa el cupo del horario, cobra y descuenta
 -- los extras y guarda el pedido con su total.
 --   p_extras: [{ "productId": uuid, "quantity": int }]
---   Los extras de la categoría 'Service' (garzones) no usan stock.
+--   Garzones ('Service'), vajilla por persona ('Tableware') y montaje ('Rental')
+--   no usan stock. La vajilla es la forma de servir: una sola por pedido y su
+--   cantidad es siempre el número de personas.
 create or replace function public.create_order_internal(
   p_uid uuid, p_menu_id uuid, p_menu_name text, p_service_type text, p_lines jsonb, p_per_person int,
   p_people_count int, p_event_date date, p_delivery_time text, p_address text, p_extras jsonb, p_payment_plan text
@@ -243,6 +245,8 @@ declare
   extra_lines jsonb := '[]'::jsonb;
   extras_total int := 0;
   extras_requested int;
+  tableware_count int := 0;
+  qty int;
   order_total int;
   new_order public.orders%rowtype;
   addr text := trim(coalesce(p_address, ''));
@@ -282,20 +286,25 @@ begin
     order by p.id
     for update of p
   loop
-    if extra.quantity is null or extra.quantity < 1 or extra.quantity > 1000
-       or (extra.category = 'Service' and extra.quantity > 100) then
+    qty := extra.quantity;
+    if extra.category = 'Tableware' and qty >= 1 then
+      tableware_count := tableware_count + 1;
+      if tableware_count > 1 then raise exception 'Elige una sola forma de servir (vajilla)'; end if;
+      qty := p_people_count; -- se cobra por cada persona
+    elsif qty is null or qty < 1 or qty > 1000
+       or (extra.category = 'Service' and qty > 100) then
       raise exception 'Cantidad inválida para "%"', extra.name;
     end if;
-    if extra.category <> 'Service' then
-      if extra.stock < extra.quantity then
+    if extra.category not in ('Service', 'Tableware', 'Rental') then
+      if extra.stock < qty then
         raise exception 'No hay stock suficiente de "%"', extra.name;
       end if;
-      update public.products set stock = stock - extra.quantity where id = extra.id;
+      update public.products set stock = stock - qty where id = extra.id;
     end if;
     extra_lines := extra_lines || jsonb_build_object(
       'productId', extra.id, 'name', extra.name, 'price', extra.price,
-      'quantity', extra.quantity, 'imageUrl', extra.image_url, 'category', extra.category);
-    extras_total := extras_total + extra.price * extra.quantity;
+      'quantity', qty, 'imageUrl', extra.image_url, 'category', extra.category);
+    extras_total := extras_total + extra.price * qty;
   end loop;
   if jsonb_array_length(extra_lines) <> extras_requested then raise exception 'Un extra ya no existe'; end if;
 
@@ -400,7 +409,7 @@ begin
          round(coalesce(sum(p.price * (e ->> 'portions')::numeric), 0))::int
     into lines, per_person
   from jsonb_array_elements(p_items) e
-  join public.products p on p.id = (e ->> 'productId')::uuid and p.category <> 'Service';
+  join public.products p on p.id = (e ->> 'productId')::uuid and p.category not in ('Service', 'Tableware', 'Rental');
   if jsonb_array_length(lines) <> requested then raise exception 'Un plato de tu menú ya no está disponible'; end if;
 
   return public.create_order_internal(uid, null, 'Menú a tu medida', p_service_type, lines, per_person,

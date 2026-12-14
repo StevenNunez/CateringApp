@@ -87,7 +87,7 @@ test('flujo completo de la app con supabase-js', async (t) => {
   await t.test('visitante: catálogo y menús con campos de la app (camelCase)', async () => {
     actAs(null);
     const products = await api.listProducts();
-    assert.equal(products.length, 15); // 14 + garzón
+    assert.equal(products.length, 18); // 14 + garzón + vajilla (2) + mantel
     product = products.find((p) => p.name === 'Ensalada César Clásica');
     agua = products.find((p) => p.name === 'cocacola');
     assert.equal(product.isVegetarian, true);

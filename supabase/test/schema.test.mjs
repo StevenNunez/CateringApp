@@ -101,7 +101,7 @@ test('al registrarse se crea el perfil con rol user y su nombre', async () => {
 });
 
 test('un visitante ve el catálogo y los menús, pero no puede escribir ni pedir', async () => {
-  assert.equal((await rows(null, 'select count(*)::int as n from products'))[0].n, 15); // 14 + garzón
+  assert.equal((await rows(null, 'select count(*)::int as n from products'))[0].n, 18); // 14 + garzón + desechables, vajilla completa y mantel
   assert.equal((await rows(null, 'select count(*)::int as n from menus'))[0].n, 5);
   assert.ok((await rows(null, 'select count(*)::int as n from menu_items'))[0].n >= 10);
   await denied(rows(null, `insert into products (name, price) values ('x', 1)`));
@@ -435,4 +435,31 @@ test('costos: solo el admin ve y edita ingredientes, recetas, garzones y gastos'
   await rows(jefa, `insert into expenses (spent_on, description, amount) values (current_date, 'Gas', 15000)`);
   assert.equal((await rows(ana, 'select * from expenses')).length, 0);
   assert.equal((await rows(jefa, 'select * from expenses')).length, 1);
+});
+
+test('cómo se sirve: vajilla por persona (una sola), manteles por unidad, sin stock', async () => {
+  const chaufa = await product('Arroz Chaufa');
+  const desech = await product('Desechables');
+  const vajilla = await product('Vajilla completa');
+  const mantel = await product('Mantel');
+  assert.deepEqual([desech.category, vajilla.category, mantel.category], ['Tableware', 'Tableware', 'Rental']);
+  const custom = (items, extras, people = 24, slot = '12:00') =>
+    rows(ana, `select place_custom_order('Lunch', $1, $2, $3, $4, 'Calle Demo 123', $5) as r`,
+      [JSON.stringify(items), people, futureDate(70), slot, JSON.stringify(extras)]).then((x) => x[0].r);
+  const dish = [{ productId: chaufa.id, portions: 1 }];
+
+  await assert.rejects(custom(dish, [{ productId: desech.id, quantity: 24 }, { productId: vajilla.id, quantity: 24 }]), /una sola forma de servir/);
+  await assert.rejects(custom([{ productId: vajilla.id, portions: 1 }], []), /ya no está disponible/); // no es un plato
+
+  const before = await stocks();
+  // la vajilla se cobra por cada persona aunque el cliente mande otra cantidad
+  const r = await custom(dish, [{ productId: vajilla.id, quantity: 1 }, { productId: mantel.id, quantity: 3 }]);
+  assert.equal(r.total, chaufa.price * 24 + vajilla.price * 24 + mantel.price * 3);
+  const [o] = await rows(ana, 'select extras from orders where id = $1', [r.id]);
+  assert.deepEqual(o.extras.map((e) => [e.name, e.quantity, e.category]).sort(),
+    [['Mantel', 3, 'Rental'], ['Vajilla completa', 24, 'Tableware']]);
+  assert.deepEqual(await stocks(), before); // ni vajilla ni manteles descuentan stock
+  // más de 1000 personas: la vajilla igual se cobra por persona
+  const big = await custom(dish, [{ productId: desech.id, quantity: 1 }], 1500, '14:00');
+  assert.equal(big.total, (chaufa.price + desech.price) * 1500);
 });

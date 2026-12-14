@@ -7,6 +7,7 @@ import { listProducts } from '../api/backend';
 import { formatPrice } from '../utils/format';
 import { SERVICE_TYPES, serviceLabel, CUSTOM_MIN_PEOPLE, DEPOSIT_PERCENT } from '../shared/pricing';
 import { categoryLabel } from '../constants/categories';
+import { isFood } from '../shared/catalog';
 import { illustrationFor } from '../utils/images';
 import { readCart, chooseCustomMenu } from '../utils/cart';
 import { openCartEvent } from '../components/Navbar';
@@ -37,7 +38,7 @@ export default function BuildMenu() {
 
   useEffect(() => {
     listProducts()
-      .then((p) => setProducts(p.filter((x) => x.category !== 'Service')))
+      .then((p) => setProducts(p.filter(isFood)))
       .catch((e) => toast.error('No se pudieron cargar los platos: ' + e.message))
       .finally(() => setLoading(false));
   }, []);

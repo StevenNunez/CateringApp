@@ -12,6 +12,8 @@ const FILES = {
   Desserts: 'desserts',
   Combos: 'combos',
   Service: 'service',
+  Tableware: 'tableware',
+  Rental: 'tableware',
 };
 
 export const illustrationFor = (kind) => `/img/ilustraciones/${FILES[kind] || 'lunch'}.svg`;

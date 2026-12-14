@@ -8,6 +8,7 @@ import { useMenus } from '../hooks/useMenus';
 import { formatPrice } from '../utils/format';
 import { SERVICE_TYPES, serviceLabel, menuPricePerPerson } from '../shared/pricing';
 import { categoryLabel } from '../constants/categories';
+import { isFood } from '../shared/catalog';
 import MenuItemsList from './MenuItemsList';
 
 const EMPTY = { name: '', serviceType: 'Breakfast', description: '', imageUrl: null, minPeople: '10', active: true, items: [] };
@@ -127,7 +128,7 @@ export default function MenusAdmin({ products }) {
   };
 
   const available = products
-    .filter((p) => !form.items.some((i) => i.productId === p.id))
+    .filter((p) => isFood(p) && !form.items.some((i) => i.productId === p.id))
     .sort((a, b) => a.name.localeCompare(b.name, 'es'));
 
   return (

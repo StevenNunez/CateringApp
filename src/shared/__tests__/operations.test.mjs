@@ -86,3 +86,25 @@ test('rangos rápidos y formato de cantidades', () => {
   assert.equal(formatQuantity(4.25, 'kg'), '4,25 kg');
   assert.equal(formatQuantity(3, 'un'), '3 un');
 });
+
+test('vajilla y manteles: van a "qué llevar", con costo si tienen receta y sin avisos de receta', () => {
+  const o = order({
+    id: 'v', eventDate: '2027-03-01', peopleCount: 40, total: 1, items: [{ productId: 'lomo', name: 'Lomo saltado', portions: 1 }],
+    extras: [
+      { productId: 'desech', name: 'Desechables', quantity: 40, category: 'Tableware' },
+      { productId: 'mantel', name: 'Mantel', quantity: 5, category: 'Rental' },
+      { productId: 'garzon', name: 'Garzón', quantity: 3, category: 'Service' },
+    ],
+  });
+  const ings = [...ingredients, { id: 'plato', name: 'Plato desechable', unit: 'un', costPerUnit: 120 }];
+  const rec = { ...recipes, desech: [{ ingredientId: 'plato', quantity: 1 }] };
+  const l = shoppingList({ orders: [o], ingredients: ings, recipes: rec });
+  assert.deepEqual(l.dishes.map((d) => d.name), ['Lomo saltado']);
+  assert.deepEqual(l.equipment.map((e) => [e.name, e.quantity]), [['Desechables', 40], ['Mantel', 5]]);
+  assert.equal(l.waiters, 3);
+  assert.deepEqual(l.withoutRecipe, []); // el mantel no tiene receta y no se avisa
+  assert.deepEqual(l.items.find((i) => i.name === 'Plato desechable').quantity, 40);
+  const c = orderCost(o, { recipes: rec, ingredientsById: new Map(ings.map((i) => [i.id, i])) });
+  assert.equal(c.ingredients, 40 * 2510 + 40 * 120);
+  assert.deepEqual(c.withoutRecipe, []);
+});

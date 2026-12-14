@@ -77,7 +77,15 @@ function orderTable(order: any) {
       `<strong>${esc(SERVICE_LABEL[order.service_type] || 'Menú')}: ${esc(order.menu_name)}</strong><br><span style="color:#7a7268;font-size:13px">${items}</span>`,
       `${clp(order.price_per_person)} × ${esc(order.people_count)}<br>${clp(order.price_per_person * order.people_count)}`,
     );
-    for (const e of order.extras || []) rows += row(`Extra: ${esc(e.quantity)} × ${esc(e.name)}`, clp(e.price * e.quantity));
+    const extras = order.extras || [];
+    const serving = extras.find((e: any) => e.category === 'Tableware');
+    rows += serving
+      ? row(`Cómo se sirve: ${esc(serving.name)} para ${esc(serving.quantity)} personas`, clp(serving.price * serving.quantity))
+      : row('Cómo se sirve: solo la comida (platos, cubiertos y vasos los pones tú)', '—');
+    const label: Record<string, string> = { Service: 'Garzones', Rental: 'Montaje', Beverages: 'Bebida' };
+    for (const e of extras.filter((x: any) => x !== serving)) {
+      rows += row(`${label[e.category] || 'Extra'}: ${esc(e.quantity)} × ${esc(e.name)}`, clp(e.price * e.quantity));
+    }
   } else {
     for (const i of order.items || []) rows += row(`${esc(i.quantity)} × ${esc(i.name)}`, clp(i.price * i.quantity));
   }

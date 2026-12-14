@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" role="img" aria-label="Vajilla y montaje de mesa">
+  <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f3e8dc"/><stop offset="1" stop-color="#e2cdb6"/></linearGradient></defs>
+  <rect width="400" height="300" fill="url(#bg)"/>
+  <path d="M20 95h360v185H20z" fill="#fff" opacity=".9"/>
+  <path d="M20 95h360v20H20z" fill="#d98e5b" opacity=".35"/>
+  <path d="M20 255h360v25H20z" fill="#d98e5b" opacity=".2"/>
+  <circle cx="200" cy="185" r="62" fill="#f8fafc" stroke="#cbd5e1" stroke-width="4"/>
+  <circle cx="200" cy="185" r="42" fill="#fff" stroke="#e2e8f0" stroke-width="3"/>
+  <rect x="112" y="125" width="10" height="120" rx="5" fill="#94a3b8"/>
+  <path d="M104 125v32c0 8 6 12 13 12s13-4 13-12v-32" fill="none" stroke="#94a3b8" stroke-width="5"/>
+  <rect x="278" y="135" width="10" height="110" rx="5" fill="#94a3b8"/>
+  <path d="M278 125c14 4 14 40 0 46z" fill="#94a3b8"/>
+  <path d="M320 120h30l-4 55c0 8-22 8-22 0z" fill="#e0f2fe" stroke="#94a3b8" stroke-width="3"/>
+  <path d="M323 140h24l-3 34c0 5-18 5-18 0z" fill="#7dd3fc" opacity=".6"/>
+  <path d="M50 150l35 10-6 60-35-10z" fill="#d98e5b"/>
+  <path d="M55 165l25 7M53 180l25 7M51 195l25 7" stroke="#fff" stroke-width="2" opacity=".6"/>
+</svg>
