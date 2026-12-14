@@ -1,12 +1,40 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Printer, Phone, MessageCircle, MapPin, AlertTriangle, Users, ConciergeBell, Wallet } from 'lucide-react';
+import { toast } from 'react-toastify';
+import {
+  Printer,
+  Phone,
+  MessageCircle,
+  MapPin,
+  AlertTriangle,
+  Users,
+  ConciergeBell,
+  Wallet,
+  Truck,
+  PackageCheck,
+  Settings,
+  UserPlus,
+} from 'lucide-react';
 import { formatPrice, formatLongDate, orderCode } from '../utils/format';
 import { getStatusText, getStatusColor } from '../constants/orderStatus';
 import { serviceLabel } from '../shared/pricing';
-import { agenda, serviceSheet, contactLinks, quickRanges } from '../shared/operations';
+import {
+  agenda,
+  serviceSheet,
+  contactLinks,
+  quickRanges,
+  pendingPickups,
+  staffRoleLabel,
+} from '../shared/operations';
+import { getCostSettings, saveCostSettings, listStaff, listAssignments, setOrderStaff, updateOrderService } from '../api/backend';
 import DateRangePicker from './DateRangePicker';
 
-const levelClass = { danger: 'bg-red-100 text-red-800 border-red-200', warn: 'bg-amber-100 text-amber-900 border-amber-200' };
+const levelClass = {
+  danger: 'bg-red-100 text-red-800 border-red-200',
+  warn: 'bg-amber-100 text-amber-900 border-amber-200',
+  info: 'bg-sky-50 text-sky-900 border-sky-200',
+};
+const box = 'p-2 rounded-lg border border-secondary bg-background dark:bg-dark-background text-foreground dark:text-dark-foreground';
+const intOrNull = (v) => (v === '' || v == null ? null : Math.round(Number(v)));
 
 /** Lista con casillas para marcar al cargar (se ve en pantalla y en la hoja impresa). */
 function CheckList({ title, rows }) {
@@ -27,11 +55,195 @@ function CheckList({ title, rows }) {
   );
 }
 
+/** Llamar / WhatsApp / Cómo llegar. */
+function ContactLines({ order: o }) {
+  const links = contactLinks(o);
+  return (
+    <>
+      <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span className="flex items-center gap-1">
+          <Phone className="w-4 h-4 text-primary" aria-hidden="true" />
+          {o.contactPhone || <em className="text-muted">sin teléfono</em>}
+        </span>
+        {links.tel && (
+          <a href={links.tel} className="text-primary underline print:hidden">
+            Llamar
+          </a>
+        )}
+        {links.whatsapp && (
+          <a href={links.whatsapp} target="_blank" rel="noreferrer" className="text-primary underline flex items-center gap-1 print:hidden">
+            <MessageCircle className="w-4 h-4" aria-hidden="true" /> WhatsApp
+          </a>
+        )}
+      </p>
+      <p className="flex items-start gap-1">
+        <MapPin className="w-4 h-4 mt-0.5 text-primary shrink-0" aria-hidden="true" />
+        <span>
+          {o.address}{' '}
+          {links.maps && (
+            <a href={links.maps} target="_blank" rel="noreferrer" className="text-primary underline print:hidden">
+              Cómo llegar
+            </a>
+          )}
+        </span>
+      </p>
+    </>
+  );
+}
+
+/** Hora de salida y minutos de viaje (editable). */
+function Departure({ service, setupMinutes, onTravel, printable }) {
+  const { order: o, leave } = service;
+  const [value, setValue] = useState(o.travelMinutes ?? '');
+  const [saving, setSaving] = useState(false);
+  useEffect(() => setValue(o.travelMinutes ?? ''), [o.travelMinutes]);
+
+  const commit = async () => {
+    const next = intOrNull(value);
+    if (next === (o.travelMinutes ?? null)) return;
+    setSaving(true);
+    try {
+      await onTravel(o, next);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="rounded-lg bg-secondary/40 p-3 text-sm space-y-1">
+      <p className="flex items-center gap-1 font-semibold">
+        <Truck className="w-4 h-4" aria-hidden="true" />
+        {leave ? (
+          <>
+            Salir a las <span className="text-lg tabular-nums" data-testid="leave-at">{leave.time}</span>
+            {leave.previousDay && ' (día anterior)'}
+          </>
+        ) : (
+          'Hora de salida: anota el viaje'
+        )}
+      </p>
+      {printable ? (
+        <p className="text-xs">
+          Viaje {o.travelMinutes ?? '—'} min + {setupMinutes} min para montar
+        </p>
+      ) : (
+        <form
+          className="flex flex-wrap items-center gap-2 text-xs"
+          onSubmit={(e) => {
+            e.preventDefault();
+            commit();
+          }}
+        >
+          <label htmlFor={`travel-${o.id}`}>Minutos de viaje</label>
+          <input
+            id={`travel-${o.id}`}
+            type="number"
+            min="0"
+            max="600"
+            inputMode="numeric"
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+            onBlur={commit}
+            className={`${box} w-20 py-1`}
+          />
+          <span className="text-muted">+ {setupMinutes} min para montar</span>
+          {saving && <span className="text-muted">Guardando…</span>}
+        </form>
+      )}
+    </div>
+  );
+}
+
+/** Quién va a este servicio. */
+function Team({ service, staff, onTeam, printable, onGoToStaff }) {
+  const { order: o, team, missingWaiters } = service;
+  const [editing, setEditing] = useState(false);
+  const [picked, setPicked] = useState([]);
+  const [saving, setSaving] = useState(false);
+  const active = staff.filter((s) => s.active || team.some((t) => t.id === s.id));
+
+  const save = async () => {
+    setSaving(true);
+    try {
+      await onTeam(o.id, picked);
+      setEditing(false);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="text-sm">
+      <p className="font-semibold mb-1 flex items-center gap-2">
+        Equipo
+        {missingWaiters > 0 && (
+          <span className="text-xs font-normal text-amber-800">({missingWaiters === 1 ? 'falta 1 garzón' : `faltan ${missingWaiters} garzones`})</span>
+        )}
+      </p>
+      {team.length > 0 ? (
+        <ul className="flex flex-wrap gap-2">
+          {team.map((s) => (
+            <li key={s.id} className="rounded-full border border-secondary px-2 py-0.5">
+              {s.name} <span className="text-muted">· {staffRoleLabel(s.role)}</span>
+              {printable && s.phone && <span className="text-muted"> · {s.phone}</span>}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-muted italic">{printable ? '________________________' : 'Nadie asignado todavía.'}</p>
+      )}
+      {!printable && !editing && (
+        <button
+          type="button"
+          onClick={() => {
+            setPicked(team.map((s) => s.id));
+            setEditing(true);
+          }}
+          className="mt-2 text-primary underline flex items-center gap-1"
+        >
+          <UserPlus className="w-4 h-4" aria-hidden="true" /> Asignar equipo
+        </button>
+      )}
+      {!printable && editing && (
+        <fieldset className="mt-2 rounded-lg border border-secondary p-2 space-y-1">
+          <legend className="px-1 text-xs text-muted">¿Quién va a este servicio?</legend>
+          {active.length === 0 && (
+            <p className="text-xs">
+              Primero agrega a tu equipo en{' '}
+              <button type="button" onClick={onGoToStaff} className="text-primary underline">
+                Personal
+              </button>
+              .
+            </p>
+          )}
+          {active.map((s) => (
+            <label key={s.id} className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={picked.includes(s.id)}
+                onChange={(e) => setPicked((p) => (e.target.checked ? [...p, s.id] : p.filter((x) => x !== s.id)))}
+              />
+              {s.name} <span className="text-muted">· {staffRoleLabel(s.role)}</span>
+            </label>
+          ))}
+          <div className="flex gap-2 pt-1">
+            <button type="button" disabled={saving} onClick={save} className="px-3 py-1 rounded-lg bg-primary text-foreground font-semibold">
+              {saving ? 'Guardando…' : 'Guardar equipo'}
+            </button>
+            <button type="button" onClick={() => setEditing(false)} className="px-3 py-1 rounded-lg border border-secondary">
+              Cancelar
+            </button>
+          </div>
+        </fieldset>
+      )}
+    </div>
+  );
+}
+
 /** Todo lo que el equipo necesita para un servicio. */
-function ServiceCard({ service, printable = false }) {
+function ServiceCard({ service, printable = false, setupMinutes, staff, onTravel, onTeam, onGoToStaff }) {
   const { order: o, alerts, toCollect } = service;
   const sheet = serviceSheet(o);
-  const links = contactLinks(o);
   return (
     <article
       className={`rounded-lg border border-secondary p-4 space-y-3 bg-background ${printable ? 'break-inside-avoid' : 'shadow-md'}`}
@@ -65,44 +277,21 @@ function ServiceCard({ service, printable = false }) {
           <p>
             <strong>{o.userName || 'Cliente'}</strong> <span className="text-muted">{o.userEmail}</span>
           </p>
-          <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <span className="flex items-center gap-1">
-              <Phone className="w-4 h-4 text-primary" aria-hidden="true" />
-              {o.contactPhone || <em className="text-muted">sin teléfono</em>}
-            </span>
-            {links.tel && (
-              <a href={links.tel} className="text-primary underline print:hidden">
-                Llamar
-              </a>
-            )}
-            {links.whatsapp && (
-              <a href={links.whatsapp} target="_blank" rel="noreferrer" className="text-primary underline flex items-center gap-1 print:hidden">
-                <MessageCircle className="w-4 h-4" aria-hidden="true" /> WhatsApp
-              </a>
-            )}
-          </p>
-          <p className="flex items-start gap-1">
-            <MapPin className="w-4 h-4 mt-0.5 text-primary shrink-0" aria-hidden="true" />
-            <span>
-              {o.address}{' '}
-              {links.maps && (
-                <a href={links.maps} target="_blank" rel="noreferrer" className="text-primary underline print:hidden">
-                  Cómo llegar
-                </a>
-              )}
-            </span>
-          </p>
+          <ContactLines order={o} />
         </div>
-        <div
-          className={`rounded-lg p-3 ${toCollect > 0 ? 'bg-amber-50 border border-amber-200 text-amber-900' : 'bg-green-50 border border-green-200 text-green-800'}`}
-        >
-          <p className="flex items-center gap-1 font-semibold">
-            <Wallet className="w-4 h-4" aria-hidden="true" />
-            {toCollect > 0 ? `Cobrar en la entrega: ${formatPrice(toCollect)}` : 'Pagado completo'}
-          </p>
-          <p className="text-xs">
-            Total {formatPrice(o.total)} · pagado {formatPrice(o.amountPaid || 0)}
-          </p>
+        <div className="space-y-2">
+          <div
+            className={`rounded-lg p-3 ${toCollect > 0 ? 'bg-amber-50 border border-amber-200 text-amber-900' : 'bg-green-50 border border-green-200 text-green-800'}`}
+          >
+            <p className="flex items-center gap-1 font-semibold">
+              <Wallet className="w-4 h-4" aria-hidden="true" />
+              {toCollect > 0 ? `Cobrar en la entrega: ${formatPrice(toCollect)}` : 'Pagado completo'}
+            </p>
+            <p className="text-xs">
+              Total {formatPrice(o.total)} · pagado {formatPrice(o.amountPaid || 0)}
+            </p>
+          </div>
+          <Departure service={service} setupMinutes={setupMinutes} onTravel={onTravel} printable={printable} />
         </div>
       </div>
 
@@ -113,7 +302,10 @@ function ServiceCard({ service, printable = false }) {
       )}
 
       <div className="grid sm:grid-cols-2 gap-4">
-        <CheckList title="Comida" rows={[...sheet.food.map((f) => [f.name, `${f.portions.toLocaleString('es-CL')} porc.`]), ...sheet.extraFood.map((e) => [e.name, e.quantity])]} />
+        <CheckList
+          title="Comida"
+          rows={[...sheet.food.map((f) => [f.name, `${f.portions.toLocaleString('es-CL')} porc.`]), ...sheet.extraFood.map((e) => [e.name, e.quantity])]}
+        />
         <CheckList
           title="Llevar"
           rows={[
@@ -125,23 +317,199 @@ function ServiceCard({ service, printable = false }) {
         />
       </div>
 
+      <Team service={service} staff={staff} onTeam={onTeam} printable={printable} onGoToStaff={onGoToStaff} />
+
+      {service.returnables.length > 0 && (
+        <p className="text-sm">
+          <strong>Retirar después:</strong> {service.returnables.map((r) => `${r.quantity} ${r.name}`).join(', ')}
+          {o.pickupStatus === 'done' && <span className="ml-2 text-green-700">· Retirado completo</span>}
+          {o.pickupStatus === 'missing' && (
+            <span className="ml-2 text-red-700">
+              · Faltó: {o.pickupNotes || 'algo'}
+              {o.lossCharge > 0 && ` (cobrar ${formatPrice(o.lossCharge)})`}
+            </span>
+          )}
+        </p>
+      )}
+
       {printable && (
         <p className="text-sm pt-6">
-          Recibió conforme: ______________________ &nbsp; Hora de llegada: ________ &nbsp; Vajilla/manteles retirados: ☐
+          Recibió conforme: ______________________ &nbsp; Hora de llegada: ________
+          {service.returnables.length > 0 && <> &nbsp; Vajilla/manteles retirados: ☐ completo ☐ faltó: __________</>}
         </p>
       )}
     </article>
   );
 }
 
+/** Lo que hay que ir a buscar después de los eventos. */
+function Pickups({ pickups, onSave }) {
+  const [open, setOpen] = useState(null); // orderId con el formulario "Falta algo"
+  const [notes, setNotes] = useState('');
+  const [charge, setCharge] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  if (!pickups.length) return null;
+
+  const save = async (order, values) => {
+    setSaving(true);
+    try {
+      await onSave(order, values);
+      setOpen(null);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <section className="rounded-lg border border-amber-300 bg-amber-50 p-4 space-y-3 text-amber-950" aria-label="Retiros pendientes">
+      <h2 className="text-lg font-bold flex items-center gap-2">
+        <PackageCheck className="w-5 h-5" aria-hidden="true" /> Retiros pendientes ({pickups.length})
+      </h2>
+      <p className="text-sm">Vajilla y manteles que quedaron en eventos ya hechos. Márcalos cuando vuelvan.</p>
+      <ul className="space-y-3">
+        {pickups.map(({ order: o, items }) => (
+          <li key={o.id} className="rounded-lg bg-background text-foreground p-3 text-sm space-y-1 shadow" aria-label={`Retiro ${orderCode(o.id)}`}>
+            <p className="font-semibold first-letter:uppercase">
+              {formatLongDate(o.eventDate)} · {o.deliveryTime} · {orderCode(o.id)} · {o.userName || o.userEmail}
+            </p>
+            <p>
+              <strong>Retirar:</strong> {items.map((i) => `${i.quantity} ${i.name}`).join(', ')}
+            </p>
+            <ContactLines order={o} />
+            {open === o.id ? (
+              <form
+                className="grid sm:grid-cols-[1fr_10rem_auto] gap-2 pt-2 items-end"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  save(o, { pickupStatus: 'missing', pickupNotes: notes, lossCharge: Number(charge) || 0 });
+                }}
+              >
+                <label className="text-xs">
+                  ¿Qué faltó o se rompió?
+                  <input value={notes} maxLength={300} onChange={(e) => setNotes(e.target.value)} className={`${box} w-full`} placeholder="Ej: 4 vasos rotos, 1 mantel manchado" required />
+                </label>
+                <label className="text-xs">
+                  Cobrar al cliente ($)
+                  <input type="number" min="0" inputMode="numeric" value={charge} onChange={(e) => setCharge(e.target.value)} className={`${box} w-full`} />
+                </label>
+                <div className="flex gap-2">
+                  <button type="submit" disabled={saving} className="px-3 py-2 rounded-lg bg-red-600 text-white font-semibold">
+                    Guardar
+                  </button>
+                  <button type="button" onClick={() => setOpen(null)} className="px-3 py-2 rounded-lg border border-secondary">
+                    Cancelar
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <div className="flex flex-wrap gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => save(o, { pickupStatus: 'done', pickupNotes: '', lossCharge: 0 })}
+                  className="px-3 py-1.5 rounded-lg bg-green-700 text-white font-semibold"
+                >
+                  Retirado completo
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNotes('');
+                    setCharge('');
+                    setOpen(o.id);
+                  }}
+                  className="px-3 py-1.5 rounded-lg border border-red-300 text-red-800"
+                >
+                  Falta algo
+                </button>
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** Minutos para montar y máximo de personas por día. */
+function ServiceSettings({ settings, onSaved }) {
+  const [setup, setSetup] = useState(String(settings.setupMinutes));
+  const [max, setMax] = useState(String(settings.maxPeoplePerDay));
+  const [saving, setSaving] = useState(false);
+
+  const submit = async (e) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      onSaved(await saveCostSettings({ setupMinutes: Number(setup) || 0, maxPeoplePerDay: Number(max) || 0 }));
+      toast.success('Ajustes guardados');
+    } catch (err) {
+      toast.error(err.message || 'No se pudo guardar');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <details className="rounded-lg border border-secondary p-3 print:hidden">
+      <summary className="cursor-pointer font-semibold flex items-center gap-2">
+        <Settings className="w-4 h-4" aria-hidden="true" /> Ajustes del servicio
+        <span className="font-normal text-sm text-muted">
+          · llegar {settings.setupMinutes} min antes · {settings.maxPeoplePerDay ? `máx. ${settings.maxPeoplePerDay} personas por día` : 'sin límite de personas por día'}
+        </span>
+      </summary>
+      <form onSubmit={submit} className="grid sm:grid-cols-[1fr_1fr_auto] gap-3 pt-3 items-end text-sm">
+        <label>
+          Minutos para montar (llegar antes de la hora de entrega)
+          <input id="setupMinutes" type="number" min="0" max="600" inputMode="numeric" value={setup} onChange={(e) => setSetup(e.target.value)} className={`${box} w-full`} />
+        </label>
+        <label>
+          Máximo de personas por día (0 = sin límite)
+          <input id="maxPeoplePerDay" type="number" min="0" max="100000" inputMode="numeric" value={max} onChange={(e) => setMax(e.target.value)} className={`${box} w-full`} />
+        </label>
+        <button type="submit" disabled={saving} className="px-4 py-2 rounded-lg bg-primary font-semibold">
+          {saving ? 'Guardando…' : 'Guardar ajustes'}
+        </button>
+        <p className="sm:col-span-3 text-xs text-muted">
+          Con un máximo, cuando un día se llena los clientes ya no pueden elegirlo, y un pedido que lo pase se rechaza con un aviso.
+        </p>
+      </form>
+    </details>
+  );
+}
+
 /** Panel → Agenda: los próximos servicios con todo lo necesario para que salgan bien. */
-export default function AgendaAdmin({ orders, products }) {
+export default function AgendaAdmin({ orders, products, onOrderChange = () => {}, onGoToStaff = () => {} }) {
   const [range, setRange] = useState(() => {
     const r = quickRanges().find((x) => x.id === 'next7');
     return { from: r.from, to: r.to };
   });
   const [printing, setPrinting] = useState(null); // lista de servicios a imprimir
-  const days = useMemo(() => agenda({ orders, products, ...range }), [orders, products, range]);
+  const [settings, setSettings] = useState({ setupMinutes: 30, maxPeoplePerDay: 0 });
+  const [staff, setStaff] = useState([]);
+  const [assignments, setAssignments] = useState({});
+
+  useEffect(() => {
+    let alive = true;
+    Promise.all([getCostSettings(), listStaff(), listAssignments()])
+      .then(([c, s, a]) => {
+        if (!alive) return;
+        setSettings(c);
+        setStaff(s);
+        setAssignments(a);
+      })
+      .catch((err) => toast.error(err.message || 'No se pudo cargar la agenda'));
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const days = useMemo(
+    () => agenda({ orders, products, ...range, settings, staff, assignments }),
+    [orders, products, range, settings, staff, assignments]
+  );
+  const pickups = useMemo(() => pendingPickups({ orders, products }), [orders, products]);
 
   useEffect(() => {
     if (!printing) return undefined;
@@ -154,13 +522,40 @@ export default function AgendaAdmin({ orders, products }) {
     };
   }, [printing]);
 
+  const saveOrder = async (order, values) => {
+    try {
+      onOrderChange(await updateOrderService(order.id, values));
+    } catch (err) {
+      toast.error(err.message || 'No se pudo guardar');
+      throw err;
+    }
+  };
+  const onTravel = (order, travelMinutes) => saveOrder(order, { travelMinutes }).catch(() => {});
+  const onTeam = async (orderId, ids) => {
+    try {
+      await setOrderStaff(orderId, ids);
+      setAssignments((a) => ({ ...a, [orderId]: ids }));
+      toast.success('Equipo guardado');
+    } catch (err) {
+      toast.error(err.message || 'No se pudo guardar el equipo');
+      throw err;
+    }
+  };
+  const onPickup = (order, values) =>
+    saveOrder(order, values).then(() => toast.success(values.pickupStatus === 'done' ? 'Retiro registrado' : 'Faltante registrado'));
+
   const all = days.flatMap((d) => d.services);
-  const alerts = all.reduce((s, x) => s + x.alerts.length, 0);
+  const alerts = all.reduce((s, x) => s + x.alerts.filter((a) => a.level !== 'info').length, 0);
   const toCollect = days.reduce((s, d) => s + d.toCollect, 0);
+  const cardProps = { setupMinutes: settings.setupMinutes, staff, onTravel, onTeam, onGoToStaff };
 
   return (
     <>
       <div className={`max-w-5xl mx-auto space-y-6 animate-fade-in ${printing ? 'print:hidden' : ''}`} aria-label="Agenda de servicios">
+        <Pickups pickups={pickups} onSave={(o, v) => onPickup(o, v).catch(() => {})} />
+
+        <ServiceSettings key={`${settings.setupMinutes}-${settings.maxPeoplePerDay}`} settings={settings} onSaved={setSettings} />
+
         <DateRangePicker value={range} onChange={setRange} />
 
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-center">
@@ -183,25 +578,41 @@ export default function AgendaAdmin({ orders, products }) {
           <section key={d.date} className="space-y-3" aria-label={`Servicios del ${d.date}`}>
             <div className="flex flex-wrap items-center gap-3 border-b-2 border-primary pb-1">
               <h2 className="text-xl font-headline font-bold flex-1 first-letter:uppercase">{formatLongDate(d.date)}</h2>
-              <span className="text-sm flex items-center gap-1">
+              <span className="text-sm flex items-center gap-1" title="Personas del día">
                 <Users className="w-4 h-4" aria-hidden="true" /> {d.people}
+                {d.maxPeople > 0 && <span className="text-muted">/ {d.maxPeople}</span>}
               </span>
-              <span className="text-sm flex items-center gap-1">
+              <span className="text-sm flex items-center gap-1" title="Garzones pedidos">
                 <ConciergeBell className="w-4 h-4" aria-hidden="true" /> {d.waiters}
               </span>
+              {d.firstLeave && (
+                <span className="text-sm flex items-center gap-1" title="Primera salida del día">
+                  <Truck className="w-4 h-4" aria-hidden="true" /> {d.firstLeave.time}
+                </span>
+              )}
               <button type="button" onClick={() => setPrinting(d.services)} className="px-3 py-1.5 rounded-lg border border-secondary text-sm flex items-center gap-1">
                 <Printer className="w-4 h-4" /> Imprimir hojas del día
               </button>
             </div>
-            {d.shortages.length > 0 && (
+            {(d.shortages.length > 0 || d.overCapacity || d.conflicts.length > 0) && (
               <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800" role="alert">
                 <p className="font-semibold flex items-center gap-1">
-                  <AlertTriangle className="w-4 h-4" /> No te alcanza para este día:
+                  <AlertTriangle className="w-4 h-4" /> Ojo con este día:
                 </p>
                 <ul className="list-disc ml-6">
+                  {d.overCapacity && (
+                    <li>
+                      Hay {d.people} personas y tu máximo es {d.maxPeople}.
+                    </li>
+                  )}
                   {d.shortages.map((s) => (
                     <li key={s.productId}>
-                      {s.name}: piden {s.needed} y tienes {s.have}. Consigue {s.needed - s.have} más.
+                      No te alcanza: {s.name}: piden {s.needed} y tienes {s.have}. Consigue {s.needed - s.have} más.
+                    </li>
+                  ))}
+                  {d.conflicts.map((c) => (
+                    <li key={c.staff.id}>
+                      {c.staff.name} está en {c.times.length} servicios ({c.times.join(' y ')}). Revisa que alcance a llegar.
                     </li>
                   ))}
                 </ul>
@@ -209,7 +620,7 @@ export default function AgendaAdmin({ orders, products }) {
             )}
             {d.services.map((s) => (
               <div key={s.order.id} className="space-y-1">
-                <ServiceCard service={s} />
+                <ServiceCard service={s} {...cardProps} />
                 <div className="text-right">
                   <button type="button" onClick={() => setPrinting([s])} className="text-sm text-primary underline">
                     Imprimir hoja del servicio
@@ -221,7 +632,8 @@ export default function AgendaAdmin({ orders, products }) {
         ))}
         <p className="text-xs text-muted">
           ¿Tienes un número fijo de garzones, juegos de vajilla o manteles? Anótalo en <strong>Stock</strong> de ese producto (Panel →
-          Productos) y la agenda te avisa los días en que no te alcance. Con 0 no se controla.
+          Productos) y la agenda te avisa los días en que no te alcance. Con 0 no se controla. Marca también “Se retira después del
+          evento” para que aparezca en los retiros pendientes.
         </p>
       </div>
 
@@ -230,7 +642,7 @@ export default function AgendaAdmin({ orders, products }) {
           {printing.map((s) => (
             <div key={s.order.id} className="break-after-page">
               <h1 className="text-xl font-bold mb-2">Hoja del servicio</h1>
-              <ServiceCard service={s} printable />
+              <ServiceCard service={s} printable {...cardProps} />
             </div>
           ))}
         </div>

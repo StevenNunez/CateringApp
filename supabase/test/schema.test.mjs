@@ -476,3 +476,64 @@ test('teléfono de contacto obligatorio e indicaciones para el servicio', async 
   const r2 = await placeOrder(ana, { date, slot: '14:00', notes: '   ' });
   assert.equal((await rows(ana, 'select notes from orders where id = $1', [r2.id]))[0].notes, null);
 });
+
+test('máximo de personas por día: el día lleno no ofrece horarios y no se puede pasar el límite', async () => {
+  const date = futureDate(90);
+  // Solo el admin cambia los ajustes del servicio.
+  assert.equal((await rows(ana, 'update cost_settings set max_people_per_day = 1 where id returning id')).length, 0);
+  await denied(rows(ana, 'select day_people_left($1)', [date]));
+  await rows(jefa, 'update cost_settings set max_people_per_day = 25, setup_minutes = 45 where id');
+  try {
+    await placeOrder(ana, { date, people: 15 });
+    await assert.rejects(placeOrder(beto, { date, slot: '14:00', people: 11 }), /solo podemos atender 10 personas más/);
+    // Dos pedidos a la vez por los últimos 10 cupos: solo uno entra.
+    const results = await Promise.allSettled([
+      placeOrder(ana, { date, slot: '16:00', people: 10 }),
+      placeOrder(beto, { date, slot: '18:00', people: 10 }),
+    ]);
+    assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1);
+    assert.match(results.find((r) => r.status === 'rejected').reason.message, /ya está completo/);
+    assert.deepEqual((await rows(ana, 'select available_times($1) as t', [date]))[0].t, []);
+    // Un pedido cancelado libera cupo.
+    await admin.query(`update orders set status = 'Cancelled' where event_date = $1 and people_count = 10`, [date]);
+    assert.ok((await rows(ana, 'select available_times($1) as t', [date]))[0].t.length > 0);
+  } finally {
+    await admin.query('update cost_settings set max_people_per_day = 0, setup_minutes = 30');
+  }
+});
+
+test('servicio: el admin anota viaje y retiro; el cliente no', async () => {
+  const r = await placeOrder(ana, { date: futureDate(91), extras: [['Vajilla completa', 1], ['Mantel', 2]] });
+  assert.equal((await rows(ana, 'update orders set travel_minutes = 30 where id = $1 returning id', [r.id])).length, 0);
+  await rows(jefa, `update orders set travel_minutes = 40, pickup_status = 'missing', pickup_notes = '3 vasos rotos', loss_charge = 6000 where id = $1`, [r.id]);
+  const [o] = await rows(ana, 'select travel_minutes, pickup_status, pickup_notes, loss_charge from orders where id = $1', [r.id]);
+  assert.deepEqual(o, { travel_minutes: 40, pickup_status: 'missing', pickup_notes: '3 vasos rotos', loss_charge: 6000 });
+  await assert.rejects(rows(jefa, `update orders set pickup_status = 'perdido' where id = $1`, [r.id]), /pickup_status/);
+  await assert.rejects(rows(jefa, `update orders set travel_minutes = 601 where id = $1`, [r.id]), /travel_minutes/);
+  await assert.rejects(rows(jefa, `update orders set loss_charge = -1 where id = $1`, [r.id]), /loss_charge/);
+  // Vajilla completa y mantel se retiran; desechables no.
+  const ret = (await admin.query(`select name, returnable from products where category in ('Tableware', 'Rental') order by name`)).rows;
+  assert.deepEqual(ret, [{ name: 'Desechables', returnable: false }, { name: 'Mantel', returnable: true }, { name: 'Vajilla completa', returnable: true }]);
+});
+
+test('personal: solo el admin ve y asigna su equipo', async () => {
+  const [s1] = await rows(jefa, `insert into staff (name, phone, role) values ('Pedro', '+56 9 1111 2222', 'waiter') returning id`);
+  const [s2] = await rows(jefa, `insert into staff (name, role) values ('Rosa', 'driver') returning id`);
+  await denied(rows(ana, `insert into staff (name) values ('Intruso')`));
+  assert.equal((await rows(ana, 'select * from staff')).length, 0);
+  await assert.rejects(rows(jefa, `insert into staff (name, role) values ('X', 'jefe')`), /role/);
+  await assert.rejects(rows(jefa, `insert into staff (name) values ('   ')`), /name/);
+
+  const r = await placeOrder(beto, { date: futureDate(92), extras: [['Servicio de garzón', 2]] });
+  await assert.rejects(rows(ana, 'select set_order_staff($1, $2)', [r.id, [s1.id]]), /Solo el administrador/);
+  await denied(rows(jefa, 'insert into order_staff (order_id, staff_id) values ($1, $2)', [r.id, s1.id]));
+  await rows(jefa, 'select set_order_staff($1, $2)', [r.id, [s1.id, s2.id, s1.id]]);
+  assert.equal((await rows(jefa, 'select count(*)::int n from order_staff where order_id = $1', [r.id]))[0].n, 2);
+  assert.equal((await rows(beto, 'select * from order_staff')).length, 0);
+  await assert.rejects(rows(jefa, 'select set_order_staff($1, $2)', [r.id, ['00000000-0000-0000-0000-000000000000']]), /ya no está en tu equipo/);
+  await rows(jefa, 'select set_order_staff($1, $2)', [r.id, [s2.id]]);
+  assert.deepEqual((await rows(jefa, 'select staff_id from order_staff where order_id = $1', [r.id])).map((x) => x.staff_id), [s2.id]);
+  // Quitar a alguien del equipo lo quita de los servicios.
+  await rows(jefa, 'delete from staff where id = $1', [s2.id]);
+  assert.equal((await rows(jefa, 'select count(*)::int n from order_staff where order_id = $1', [r.id]))[0].n, 0);
+});

@@ -237,8 +237,8 @@ test('flujo completo de la app con supabase-js', async (t) => {
     const recipes = await api.listRecipes();
     assert.deepEqual(recipes[product.id].map((r) => r.quantity).sort((a, b) => a - b), [0.25, 100]);
 
-    assert.deepEqual(await api.saveCostSettings({ waiterCost: 25000 }), { waiterCost: 25000 });
-    assert.deepEqual(await api.getCostSettings(), { waiterCost: 25000 });
+    assert.deepEqual(await api.saveCostSettings({ waiterCost: 25000 }), { waiterCost: 25000, setupMinutes: 30, maxPeoplePerDay: 0 });
+    assert.deepEqual(await api.getCostSettings(), { waiterCost: 25000, setupMinutes: 30, maxPeoplePerDay: 0 });
     const gasto = await api.createExpense({ spentOn: futureDate(1), description: ' Gas ', amount: 15000 });
     assert.equal(gasto.description, 'Gas');
     assert.equal((await api.listExpenses()).length, 1);
@@ -254,5 +254,43 @@ test('flujo completo de la app con supabase-js', async (t) => {
     await api.deleteExpense(gasto.id);
     await api.deleteIngredient(lechuga.id);
     assert.equal((await api.listRecipes())[product.id].length, 1);
+  });
+
+  await t.test('servicio: viaje, retiro, equipo y ajustes (solo el admin)', async () => {
+    actAs(jefa);
+    const [order] = await api.listOrders();
+    assert.equal(order.travelMinutes, null);
+    assert.equal(order.pickupStatus, null);
+    assert.equal(order.lossCharge, 0);
+
+    let o = await api.updateOrderService(order.id, { travelMinutes: 35 });
+    assert.equal(o.travelMinutes, 35);
+    o = await api.updateOrderService(order.id, { pickupStatus: 'missing', pickupNotes: '  2 vasos rotos ', lossCharge: 4000 });
+    assert.deepEqual([o.travelMinutes, o.pickupStatus, o.pickupNotes, o.lossCharge], [35, 'missing', '2 vasos rotos', 4000]);
+    await assert.rejects(api.updateOrderService(order.id, { travelMinutes: 9999 }), /viaje de 0 a 600 minutos/);
+    assert.deepEqual(
+      await api.saveCostSettings({ setupMinutes: 45, maxPeoplePerDay: 200 }),
+      { waiterCost: 25000, setupMinutes: 45, maxPeoplePerDay: 200 }
+    );
+    await assert.rejects(api.saveCostSettings({ setupMinutes: -1 }), /montaje de 0 a 600/);
+    await api.saveCostSettings({ maxPeoplePerDay: 0 });
+
+    const pedro = await api.createStaff({ name: ' Pedro ', phone: '+56 9 1111 2222', role: 'waiter' });
+    assert.deepEqual([pedro.name, pedro.role, pedro.active], ['Pedro', 'waiter', true]);
+    await assert.rejects(api.createStaff({ name: '', role: 'waiter' }), /Escribe el nombre/);
+    const rosa = await api.updateStaff((await api.createStaff({ name: 'Rosa', role: 'driver' })).id, { name: 'Rosa', role: 'driver', active: false });
+    assert.equal(rosa.active, false);
+    await api.setOrderStaff(order.id, [pedro.id, rosa.id]);
+    assert.deepEqual((await api.listAssignments())[order.id].sort(), [pedro.id, rosa.id].sort());
+    await api.deleteStaff(rosa.id);
+    assert.deepEqual((await api.listAssignments())[order.id], [pedro.id]);
+
+    actAs(cliente);
+    await assert.rejects(api.updateOrderService(order.id, { travelMinutes: 1 }), /No se encontró el registro/);
+    await assert.rejects(api.setOrderStaff(order.id, []), /No tienes permiso/);
+    assert.deepEqual(await api.listStaff(), []);
+    assert.deepEqual(await api.listAssignments(), {});
+    const mine = (await api.listOrders()).find((x) => x.id === order.id);
+    if (mine) assert.equal(mine.travelMinutes, 35);
   });
 });

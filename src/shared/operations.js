@@ -164,7 +164,9 @@ export function finances({ orders, ingredients, recipes, waiterCost = 0, expense
   const ingredientCost = sum((r) => r.cost.ingredients);
   const waitersCost = sum((r) => r.cost.waiters);
   const otherCost = periodExpenses.reduce((s, e) => s + e.amount, 0);
-  const profit = revenue - ingredientCost - waitersCost - otherCost;
+  // Lo que se cobra por vajilla o manteles que no volvieron (no es parte del total del pedido).
+  const lossCharges = sum((r) => r.order.lossCharge || 0);
+  const profit = revenue + lossCharges - ingredientCost - waitersCost - otherCost;
 
   return {
     rows,
@@ -174,6 +176,7 @@ export function finances({ orders, ingredients, recipes, waiterCost = 0, expense
     ingredientCost,
     waitersCost,
     otherCost,
+    lossCharges,
     profit,
     margin: revenue ? profit / revenue : 0,
     missingRecipes: [...new Set(rows.flatMap((r) => r.cost.withoutRecipe))].sort((a, b) => a.localeCompare(b, 'es')),
@@ -237,39 +240,143 @@ export function orderAlerts(order, now = new Date()) {
   return out;
 }
 
+// ---------- hora de salida, retiros y personal ----------
+export const STAFF_ROLES = [
+  { value: 'waiter', label: 'Garzón' },
+  { value: 'driver', label: 'Chofer' },
+  { value: 'kitchen', label: 'Cocina' },
+  { value: 'setup', label: 'Montaje' },
+  { value: 'other', label: 'Otro' },
+];
+export const staffRoleLabel = (role) => STAFF_ROLES.find((r) => r.value === role)?.label || role;
+
+const toMinutes = (hhmm) => {
+  const [h, m] = String(hhmm || '0:0').split(':').map(Number);
+  return h * 60 + m;
+};
+const formatMinutes = (m) => {
+  const d = ((m % 1440) + 1440) % 1440;
+  return `${String(Math.floor(d / 60)).padStart(2, '0')}:${String(d % 60).padStart(2, '0')}`;
+};
+const eventStart = (o) => new Date(`${o.eventDate}T${o.deliveryTime || '00:00'}:00`);
+
+/**
+ * A qué hora salir: hora de entrega − minutos de viaje − minutos para montar.
+ * null si todavía no se anotó el viaje.
+ */
+export function departure(order, setupMinutes = 30) {
+  if (order.travelMinutes == null || order.travelMinutes === '') return null;
+  const minutes = toMinutes(order.deliveryTime) - Number(order.travelMinutes) - Number(setupMinutes || 0);
+  return { time: formatMinutes(minutes), minutes, previousDay: minutes < 0 };
+}
+
+/** Lo que hay que ir a retirar después del evento (productos marcados "se retira"). */
+export function returnables(order, products = []) {
+  const byId = new Map(products.map((p) => [p.id, p]));
+  return (order.extras || [])
+    .filter((e) => byId.get(e.productId)?.returnable)
+    .map((e) => ({ productId: e.productId, name: e.name, quantity: Number(e.quantity) }));
+}
+
+/**
+ * Retiros pendientes: servicios ya hechos (entregados o con la hora pasada)
+ * que tienen vajilla o manteles por retirar y todavía no se marcan.
+ */
+export function pendingPickups({ orders, products = [], now = new Date() }) {
+  return orders
+    .filter((o) => o.status !== 'Cancelled' && !o.pickupStatus && (o.status === 'Delivered' || eventStart(o) <= now))
+    .map((o) => ({ order: o, items: returnables(o, products) }))
+    .filter((x) => x.items.length)
+    .sort((a, b) => a.order.eventDate.localeCompare(b.order.eventDate) || a.order.deliveryTime.localeCompare(b.order.deliveryTime));
+}
+
 /**
  * Servicios por día con lo necesario para salir: totales, saldo a cobrar en la
- * entrega, avisos y faltantes de lo que tienes (garzones, vajilla, manteles):
- * si el producto tiene "Stock" mayor que 0 en esas categorías, se toma como lo
- * que tienes disponible por día.
+ * entrega, avisos, hora de salida, equipo asignado y faltantes de lo que
+ * tienes (garzones, vajilla, manteles): si el producto tiene "Stock" mayor
+ * que 0 en esas categorías, se toma como lo que tienes disponible por día.
+ *
+ * settings: { setupMinutes, maxPeoplePerDay } · staff: [{ id, name, role, ... }]
+ * assignments: { [orderId]: [staffId] }
  */
-export function agenda({ orders, products = [], from, to, now = new Date() }) {
+export function agenda({ orders, products = [], from, to, now = new Date(), settings = {}, staff = [], assignments = {} }) {
+  const { setupMinutes = 30, maxPeoplePerDay = 0 } = settings;
   const list = ordersInRange(orders, from, to).sort(
     (a, b) => a.eventDate.localeCompare(b.eventDate) || a.deliveryTime.localeCompare(b.deliveryTime)
   );
   const capacity = new Map(products.filter((p) => NON_FOOD_ALL.includes(p.category) && p.stock > 0).map((p) => [p.id, p]));
+  const staffById = new Map(staff.map((s) => [s.id, s]));
   const days = new Map();
   list.forEach((o) => {
     if (!days.has(o.eventDate)) days.set(o.eventDate, []);
     days.get(o.eventDate).push(o);
   });
-  return [...days].map(([date, services]) => {
+  return [...days].map(([date, orders]) => {
     const use = new Map();
-    services.forEach((o) =>
+    orders.forEach((o) =>
       (o.extras || []).forEach((e) => capacity.has(e.productId) && use.set(e.productId, (use.get(e.productId) || 0) + Number(e.quantity)))
     );
     const shortages = [...use]
       .filter(([id, n]) => n > capacity.get(id).stock)
       .map(([id, n]) => ({ productId: id, name: capacity.get(id).name, needed: n, have: capacity.get(id).stock }));
+
+    const services = orders.map((o) => {
+      const team = (assignments[o.id] || []).map((id) => staffById.get(id)).filter(Boolean);
+      const missingWaiters = Math.max(orderWaiters(o) - team.filter((s) => s.role === 'waiter').length, 0);
+      const upcoming = eventStart(o) > now && o.status !== 'Delivered';
+      const alerts = orderAlerts(o, now);
+      if (upcoming && missingWaiters > 0) {
+        alerts.push({ level: 'warn', text: missingWaiters === 1 ? 'Falta 1 garzón por asignar' : `Faltan ${missingWaiters} garzones por asignar` });
+      }
+      if (upcoming && o.travelMinutes == null) alerts.push({ level: 'info', text: 'Anota los minutos de viaje' });
+      return {
+        order: o,
+        alerts,
+        toCollect: Math.max(o.total - (o.amountPaid || 0), 0),
+        leave: departure(o, setupMinutes),
+        team,
+        missingWaiters,
+        returnables: returnables(o, products),
+      };
+    });
+
+    // La misma persona en más de un servicio del día.
+    const byStaff = new Map();
+    services.forEach((s) => s.team.forEach((p) => byStaff.set(p.id, [...(byStaff.get(p.id) || []), s.order.deliveryTime])));
+    const conflicts = [...byStaff]
+      .filter(([, times]) => times.length > 1)
+      .map(([id, times]) => ({ staff: staffById.get(id), times }));
+
+    const people = orders.reduce((s, o) => s + o.peopleCount, 0);
+    // Primera salida del día: solo si todos los servicios tienen el viaje anotado.
+    const leaves = services.every((s) => s.leave) ? services.map((s) => s.leave).sort((a, b) => a.minutes - b.minutes) : [];
     return {
       date,
-      services: services.map((o) => ({ order: o, alerts: orderAlerts(o, now), toCollect: Math.max(o.total - (o.amountPaid || 0), 0) })),
-      people: services.reduce((s, o) => s + o.peopleCount, 0),
-      waiters: services.reduce((s, o) => s + orderWaiters(o), 0),
-      toCollect: services.reduce((s, o) => s + Math.max(o.total - (o.amountPaid || 0), 0), 0),
+      services,
+      people,
+      maxPeople: maxPeoplePerDay || 0,
+      overCapacity: maxPeoplePerDay > 0 && people > maxPeoplePerDay,
+      waiters: orders.reduce((s, o) => s + orderWaiters(o), 0),
+      toCollect: orders.reduce((s, o) => s + Math.max(o.total - (o.amountPaid || 0), 0), 0),
+      firstLeave: leaves[0] || null,
       shortages,
+      conflicts,
     };
   });
+}
+
+/** Los servicios de cada persona del equipo en un rango (para su hoja). */
+export function staffSchedule({ orders, staff = [], assignments = {}, from, to, setupMinutes = 30 }) {
+  const list = ordersInRange(orders, from, to).sort(
+    (a, b) => a.eventDate.localeCompare(b.eventDate) || a.deliveryTime.localeCompare(b.deliveryTime)
+  );
+  return staff
+    .map((s) => ({
+      staff: s,
+      services: list.filter((o) => (assignments[o.id] || []).includes(s.id)).map((o) => ({ order: o, leave: departure(o, setupMinutes) })),
+    }))
+    .filter((x) => x.services.length)
+    .sort((a, b) => a.staff.name.localeCompare(b.staff.name, 'es'));
 }
 
 /** Lo que hay que llevar a UN servicio, para la hoja del servicio. */

@@ -63,11 +63,12 @@ where not exists (select 1 from public.products where category = 'Service');
 -- Cómo se sirve: vajilla por persona ('Tableware', el cliente elige una) y
 -- montaje por unidad ('Rental'). Sin stock. Precios de ejemplo: se cambian en
 -- Panel → Productos.
-insert into public.products (name, description, price, stock, category, is_vegetarian, is_combo)
-select v.name, v.description, v.price, 0, v.category, false, false
+-- returnable: se retira después del evento (aparece en "Retiros pendientes").
+insert into public.products (name, description, price, stock, category, is_vegetarian, is_combo, returnable)
+select v.name, v.description, v.price, 0, v.category, false, false, v.returnable
 from (values
-  ('Desechables', 'Plato, cubiertos, vaso y servilleta desechables para cada persona.', 1500, 'Tableware'),
-  ('Vajilla completa', 'Plato de loza, cubiertos metálicos, vaso de vidrio y servilleta de género para cada persona. La retiramos después del evento.', 3500, 'Tableware'),
-  ('Mantel', 'Mantel para una mesa de hasta 8 personas. Lo retiramos después del evento.', 4000, 'Rental')
-) as v(name, description, price, category)
+  ('Desechables', 'Plato, cubiertos, vaso y servilleta desechables para cada persona.', 1500, 'Tableware', false),
+  ('Vajilla completa', 'Plato de loza, cubiertos metálicos, vaso de vidrio y servilleta de género para cada persona. La retiramos después del evento.', 3500, 'Tableware', true),
+  ('Mantel', 'Mantel para una mesa de hasta 8 personas. Lo retiramos después del evento.', 4000, 'Rental', true)
+) as v(name, description, price, category, returnable)
 where not exists (select 1 from public.products where category in ('Tableware', 'Rental'));

@@ -116,11 +116,20 @@ export async function getAvailableTimes(date) {
   if (!isValidDateString(date)) throw new ApiError('Fecha inválida (YYYY-MM-DD)');
   const today = nowInBusinessTz();
   if (date < today.date) return [];
+  if (dayPeopleLeft(date) === 0) return [];
   return DELIVERY_SLOTS.filter((slot) => {
     if ((db().slots[`${date}#${slot}`] || 0) >= MAX_ORDERS_PER_SLOT) return false;
     if (date === today.date && slotToMinutes(slot) < today.minutes + MIN_LEAD_MINUTES) return false;
     return true;
   });
+}
+
+/** Igual que day_people_left: personas que aún se pueden atender ese día (null = sin límite). */
+function dayPeopleLeft(date) {
+  const max = costs().maxPeoplePerDay || 0;
+  if (!max) return null;
+  const used = db().orders.filter((o) => o.eventDate === date && o.status !== 'Cancelled').reduce((s, o) => s + o.peopleCount, 0);
+  return Math.max(max - used, 0);
 }
 
 function requireCustomer() {
@@ -145,6 +154,11 @@ async function createOrder(u, { menuId, menuName, serviceType, lines, pricePerPe
   if (!['deposit', 'full'].includes(paymentPlan)) throw new ApiError('Forma de pago inválida');
   if (!Array.isArray(extras) || extras.length > 30) throw new ApiError('Extras inválidos');
   if (!(await getAvailableTimes(eventDate)).includes(deliveryTime)) throw new ApiError('Ese horario ya no está disponible, elige otro');
+
+  const left = dayPeopleLeft(eventDate);
+  if (left !== null && peopleCount > left) {
+    throw new ApiError(left === 0 ? 'Ese día ya está completo. Elige otra fecha.' : `Ese día solo podemos atender ${left} personas más. Elige otra fecha o menos personas.`);
+  }
 
   const qty = new Map();
   extras.forEach((e) => qty.set(e.productId, (qty.get(e.productId) || 0) + e.quantity));
@@ -191,6 +205,10 @@ async function createOrder(u, { menuId, menuName, serviceType, lines, pricePerPe
     transferReportedAt: null,
     contactPhone: phone,
     notes: note || '',
+    travelMinutes: null,
+    pickupStatus: null,
+    pickupNotes: '',
+    lossCharge: 0,
     status: 'Pending',
     createdAt: now,
     updatedAt: now,
@@ -266,6 +284,27 @@ export async function updateOrderPayment(id, amountPaid) {
   if (!o) throw new ApiError('Pedido no encontrado');
   if (!Number.isInteger(amountPaid) || amountPaid < 0 || amountPaid > o.total) throw new ApiError('Monto pagado inválido');
   Object.assign(o, touch({ amountPaid, transferReportedAt: amountPaid > o.amountPaid ? null : o.transferReportedAt }));
+  save();
+  return clone(o);
+}
+
+export async function updateOrderService(id, { travelMinutes, pickupStatus, pickupNotes, lossCharge }) {
+  await delay();
+  requireAdmin();
+  const o = db().orders.find((x) => x.id === id);
+  if (!o) throw new ApiError('No se encontró el registro o no tienes permiso para cambiarlo');
+  const next = {};
+  if (travelMinutes !== undefined) next.travelMinutes = travelMinutes;
+  if (pickupStatus !== undefined) next.pickupStatus = pickupStatus;
+  if (pickupNotes !== undefined) next.pickupNotes = pickupNotes.trim();
+  if (lossCharge !== undefined) next.lossCharge = Math.round(lossCharge);
+  const bad =
+    (next.travelMinutes != null && !(Number.isInteger(next.travelMinutes) && next.travelMinutes >= 0 && next.travelMinutes <= 600)) ||
+    (next.pickupStatus != null && !['done', 'missing'].includes(next.pickupStatus)) ||
+    (next.pickupNotes && next.pickupNotes.length > 300) ||
+    (next.lossCharge !== undefined && !(next.lossCharge >= 0 && next.lossCharge <= 100000000));
+  if (bad) throw new ApiError('Revisa los datos: viaje de 0 a 600 minutos, nota de hasta 300 caracteres y cobro de 0 o más', '23514');
+  Object.assign(o, touch(next));
   save();
   return clone(o);
 }
@@ -417,19 +456,31 @@ export async function saveRecipe(productId, items) {
   costs().recipes[productId] = [...merged].map(([ingredientId, quantity]) => ({ ingredientId, quantity }));
   save();
 }
+const costSettings = () => {
+  const c = costs();
+  return { waiterCost: c.waiterCost, setupMinutes: c.setupMinutes ?? 30, maxPeoplePerDay: c.maxPeoplePerDay || 0 };
+};
 export async function getCostSettings() {
   await delay();
   requireAdmin();
-  return { waiterCost: costs().waiterCost };
+  return costSettings();
 }
-export async function saveCostSettings({ waiterCost }) {
+export async function saveCostSettings({ waiterCost, setupMinutes, maxPeoplePerDay }) {
   await delay();
   requireAdmin();
-  const v = Math.round(Number(waiterCost));
-  if (!Number.isFinite(v) || v < 0 || v > 10000000) throw new ApiError('Monto inválido');
-  costs().waiterCost = v;
+  const next = {};
+  const check = (key, value, max, message) => {
+    if (value === undefined) return;
+    const v = Math.round(Number(value));
+    if (!Number.isFinite(v) || v < 0 || v > max) throw new ApiError(message);
+    next[key] = v;
+  };
+  check('waiterCost', waiterCost, 10000000, 'Monto inválido');
+  check('setupMinutes', setupMinutes, 600, 'Revisa los datos: montaje de 0 a 600 minutos y máximo de personas de 0 a 100.000');
+  check('maxPeoplePerDay', maxPeoplePerDay, 100000, 'Revisa los datos: montaje de 0 a 600 minutos y máximo de personas de 0 a 100.000');
+  Object.assign(costs(), next);
   save();
-  return { waiterCost: v };
+  return costSettings();
 }
 export async function listExpenses() {
   await delay();
@@ -453,6 +504,65 @@ export async function deleteExpense(id) {
   await delay();
   requireAdmin();
   costs().expenses = costs().expenses.filter((e) => e.id !== id);
+  save();
+}
+
+// ---------- personal ----------
+const STAFF_ROLES = ['waiter', 'driver', 'kitchen', 'setup', 'other'];
+const staffList = () => (db().staff ||= []);
+const assignments = () => (db().assignments ||= {});
+function validStaff(input) {
+  const name = (input.name || '').trim();
+  const phone = (input.phone || '').trim();
+  if (!name || name.length > 80 || phone.length > 30 || !STAFF_ROLES.includes(input.role)) {
+    throw new ApiError('Escribe el nombre (máximo 80 caracteres); el teléfono puede tener hasta 30', '23514');
+  }
+  return { name, phone, role: input.role, active: input.active ?? true };
+}
+
+export async function listStaff() {
+  await delay();
+  requireAdmin();
+  return clone(staffList()).sort((a, b) => a.name.localeCompare(b.name, 'es'));
+}
+export async function createStaff(input) {
+  await delay();
+  requireAdmin();
+  const s = { id: crypto.randomUUID(), ...validStaff(input) };
+  staffList().push(s);
+  save();
+  return clone(s);
+}
+export async function updateStaff(id, input) {
+  await delay();
+  requireAdmin();
+  const s = staffList().find((x) => x.id === id);
+  if (!s) throw new ApiError('No se encontró el registro o no tienes permiso para cambiarlo');
+  Object.assign(s, validStaff(input));
+  save();
+  return clone(s);
+}
+export async function deleteStaff(id) {
+  await delay();
+  requireAdmin();
+  db().staff = staffList().filter((s) => s.id !== id);
+  const a = assignments();
+  Object.keys(a).forEach((o) => (a[o] = a[o].filter((s) => s !== id)));
+  save();
+}
+export async function listAssignments() {
+  await delay();
+  requireAdmin();
+  return clone(Object.fromEntries(Object.entries(assignments()).filter(([, ids]) => ids.length)));
+}
+export async function setOrderStaff(orderId, staffIds) {
+  await delay();
+  requireAdmin();
+  if (!db().orders.some((o) => o.id === orderId)) throw new ApiError('Pedido no encontrado');
+  if (staffIds.length > 50) throw new ApiError('Máximo 50 personas por servicio');
+  const ids = new Set(staffList().map((s) => s.id));
+  if (staffIds.some((id) => !ids.has(id))) throw new ApiError('Esa persona ya no está en tu equipo');
+  assignments()[orderId] = [...new Set(staffIds)];
   save();
 }
 

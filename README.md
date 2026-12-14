@@ -87,6 +87,13 @@ Los correos de la cuenta los envía Supabase Auth con el SMTP configurado en el 
 
 Mercado Pago (Checkout Pro, Edge Function `payments`) y transferencia bancaria con los datos que el admin carga en **Panel → Pagos**. La configuración está en `docs/SUPABASE.md`, paso 6.
 
+## Agenda y personal (admin)
+
+- **Agenda** (pestaña inicial del panel): los servicios por día con avisos (sin abono, sin confirmar, sin teléfono, garzones sin asignar), el saldo a cobrar en la entrega, llamar/WhatsApp/cómo llegar, las indicaciones del cliente y listas para cargar (comida y qué llevar). Con los **minutos de viaje** de cada servicio calcula **a qué hora salir** (entrega − viaje − minutos para montar). Avisa si en un día no alcanzan la vajilla, los manteles o los garzones que tienes (su *Stock*), si se pasa del **máximo de personas por día** o si una persona está en dos servicios. Se imprime una hoja por servicio o por día.
+- **Ajustes del servicio** (en la Agenda): minutos para montar y máximo de personas por día (0 = sin límite). Un día lleno ya no ofrece horarios y un pedido que lo pase se rechaza (`day_people_left` en `create_order_internal`).
+- **Retiros pendientes**: la vajilla y los manteles marcados *“Se retira después del evento”* (Panel → Productos) de eventos ya hechos, hasta marcarlos como retirados o registrar lo que faltó y cuánto cobrar (suma en Finanzas).
+- **Personal**: tu equipo (garzones, choferes, cocina…) con su teléfono; se asigna a cada servicio desde la Agenda y cada persona tiene su hoja con sus servicios y horas de salida. Tablas `staff` y `order_staff`, solo para el admin.
+
 ## Compras y finanzas (admin)
 
 - **Recetas y costos**: ingredientes con su precio (por kilo, litro o unidad), la receta de cada plato (cuánto lleva una porción, en g, ml o unidades) y cuánto se le paga a cada garzón. Muestra el costo y lo que queda de cada plato.

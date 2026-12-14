@@ -184,6 +184,7 @@
     "category": "Tableware",
     "isVegetarian": false,
     "isCombo": false,
+    "returnable": true,
     "sourceImageUrl": null
   },
   {
@@ -195,6 +196,7 @@
     "category": "Rental",
     "isVegetarian": false,
     "isCombo": false,
+    "returnable": true,
     "sourceImageUrl": null
   }
 ]

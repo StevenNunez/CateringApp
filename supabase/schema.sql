@@ -99,6 +99,9 @@ create table if not exists public.products (
   updated_at timestamptz not null default now()
 );
 
+-- Vajilla y manteles propios: después del evento hay que ir a retirarlos.
+alter table public.products add column if not exists returnable boolean not null default false;
+
 -- ---------- menús (lo que el cliente elige) ----------
 -- Un menú es un tipo de servicio (desayuno, almuerzo...) con sus productos y
 -- las porciones por persona. El precio por persona sale de los productos.
@@ -165,6 +168,24 @@ exception when duplicate_object then null; end $$;
 do $$ begin
   alter table public.orders add constraint orders_notes_check check (length(notes) <= 500);
 exception when duplicate_object then null; end $$;
+-- Lo que anota el admin para el servicio: minutos de viaje (para saber a qué
+-- hora salir) y el retiro de vajilla/manteles (null = pendiente).
+alter table public.orders add column if not exists travel_minutes integer;
+alter table public.orders add column if not exists pickup_status text;
+alter table public.orders add column if not exists pickup_notes text;
+alter table public.orders add column if not exists loss_charge integer not null default 0;
+do $$ begin
+  alter table public.orders add constraint orders_travel_minutes_check check (travel_minutes between 0 and 600);
+exception when duplicate_object then null; end $$;
+do $$ begin
+  alter table public.orders add constraint orders_pickup_status_check check (pickup_status in ('done', 'missing'));
+exception when duplicate_object then null; end $$;
+do $$ begin
+  alter table public.orders add constraint orders_pickup_notes_check check (length(pickup_notes) <= 300);
+exception when duplicate_object then null; end $$;
+do $$ begin
+  alter table public.orders add constraint orders_loss_charge_check check (loss_charge between 0 and 100000000);
+exception when duplicate_object then null; end $$;
 create index if not exists orders_user_id_idx on public.orders (user_id);
 create index if not exists orders_event_date_idx on public.orders (event_date);
 
@@ -213,6 +234,10 @@ begin
     raise exception 'Inicia sesión para ver los horarios' using errcode = '28000';
   end if;
   if p_date is null or p_date < today then
+    return result;
+  end if;
+  -- Día lleno: ya se llegó al máximo de personas que la cocina puede atender.
+  if public.day_people_left(p_date) = 0 then
     return result;
   end if;
   foreach slot in array public.delivery_slots() loop
@@ -264,6 +289,7 @@ declare
   addr text := trim(coalesce(p_address, ''));
   phone text := trim(coalesce(p_contact_phone, ''));
   note text := nullif(trim(coalesce(p_notes, '')), '');
+  day_left int;
 begin
   if length(regexp_replace(phone, '\D', '', 'g')) not between 8 and 15 or length(phone) > 30 then
     raise exception 'Escribe un teléfono de contacto válido (ej: +56 9 1234 5678)';
@@ -290,6 +316,17 @@ begin
   on conflict (event_date, delivery_time) do update set count = s.count + 1
   where s.count < 2;
   if not found then raise exception 'Ese horario se acaba de llenar, elige otro'; end if;
+
+  -- Máximo de personas por día (Panel → Agenda → Ajustes). El bloqueo por
+  -- fecha evita que dos pedidos simultáneos pasen el límite.
+  perform pg_advisory_xact_lock(hashtext('catering-day'), p_event_date - date '2000-01-01');
+  day_left := public.day_people_left(p_event_date);
+  if day_left is not null and p_people_count > day_left then
+    if day_left = 0 then
+      raise exception 'Ese día ya está completo. Elige otra fecha.';
+    end if;
+    raise exception 'Ese día solo podemos atender % personas más. Elige otra fecha o menos personas.', day_left;
+  end if;
 
   -- Extras: cantidades sumadas por producto; se bloquean en orden de id.
   select count(distinct e ->> 'productId') into extras_requested from jsonb_array_elements(p_extras) e;
@@ -459,7 +496,7 @@ grant update (name) on public.profiles to authenticated;
 grant select on public.menus, public.menu_items to anon, authenticated;
 grant insert, update, delete on public.menus, public.menu_items to authenticated;
 grant select on public.orders to authenticated;
-grant update (status, amount_paid) on public.orders to authenticated;
+grant update (status, amount_paid, travel_minutes, pickup_status, pickup_notes, loss_charge) on public.orders to authenticated;
 -- slot_bookings: sin permisos directos (solo place_menu_order / available_times).
 
 revoke all on function public.place_menu_order(uuid, int, date, text, text, jsonb, text, text, text) from public, anon;
@@ -770,3 +807,79 @@ begin
 end $$;
 revoke all on function public.save_recipe(uuid, jsonb) from public, anon;
 grant execute on function public.save_recipe(uuid, jsonb) to authenticated;
+
+-- =====================================================================
+-- Operación del servicio: ajustes, capacidad por día y personal
+-- =====================================================================
+-- Minutos que el equipo llega antes para montar, y máximo de personas que la
+-- cocina atiende en un día (0 = sin límite).
+alter table public.cost_settings add column if not exists setup_minutes integer not null default 30;
+alter table public.cost_settings add column if not exists max_people_per_day integer not null default 0;
+do $$ begin
+  alter table public.cost_settings add constraint cost_settings_setup_minutes_check check (setup_minutes between 0 and 600);
+exception when duplicate_object then null; end $$;
+do $$ begin
+  alter table public.cost_settings add constraint cost_settings_max_people_check check (max_people_per_day between 0 and 100000);
+exception when duplicate_object then null; end $$;
+grant update (waiter_cost, setup_minutes, max_people_per_day) on public.cost_settings to authenticated;
+
+-- Personas que el día p_date todavía se pueden atender (null = sin límite).
+create or replace function public.day_people_left(p_date date)
+returns int language sql stable security definer set search_path = public as $$
+  select case when s.max_people_per_day = 0 then null
+              else greatest(s.max_people_per_day - coalesce((
+                select sum(o.people_count) from public.orders o
+                where o.event_date = p_date and o.status <> 'Cancelled'), 0), 0)::int end
+  from public.cost_settings s where s.id;
+$$;
+revoke all on function public.day_people_left(date) from public, anon, authenticated;
+
+-- Equipo del negocio y quién va a cada servicio. Solo el admin lo ve.
+create table if not exists public.staff (
+  id uuid primary key default gen_random_uuid(),
+  name text not null check (length(trim(name)) between 1 and 80),
+  phone text not null default '' check (length(phone) <= 30),
+  role text not null default 'waiter' check (role in ('waiter', 'driver', 'kitchen', 'setup', 'other')),
+  active boolean not null default true,
+  created_at timestamptz not null default now()
+);
+create table if not exists public.order_staff (
+  order_id uuid not null references public.orders (id) on delete cascade,
+  staff_id uuid not null references public.staff (id) on delete cascade,
+  primary key (order_id, staff_id)
+);
+create index if not exists order_staff_staff_idx on public.order_staff (staff_id);
+
+alter table public.staff enable row level security;
+alter table public.order_staff enable row level security;
+revoke all on public.staff, public.order_staff from anon, authenticated;
+grant select, insert, update, delete on public.staff to authenticated;
+grant select on public.order_staff to authenticated;
+drop policy if exists "admin gestiona personal" on public.staff;
+create policy "admin gestiona personal" on public.staff for all to authenticated
+  using (public.is_admin()) with check (public.is_admin());
+drop policy if exists "admin ve asignaciones" on public.order_staff;
+create policy "admin ve asignaciones" on public.order_staff for select to authenticated using (public.is_admin());
+
+-- Reemplaza el equipo de un servicio de una vez (todo o nada).
+create or replace function public.set_order_staff(p_order_id uuid, p_staff_ids uuid[])
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_admin() then
+    raise exception 'Solo el administrador asigna personal' using errcode = '42501';
+  end if;
+  if not exists (select 1 from public.orders where id = p_order_id) then
+    raise exception 'Pedido no encontrado' using errcode = 'P0002';
+  end if;
+  if coalesce(array_length(p_staff_ids, 1), 0) > 50 then
+    raise exception 'Máximo 50 personas por servicio' using errcode = '22023';
+  end if;
+  if exists (select 1 from unnest(coalesce(p_staff_ids, '{}')) x where not exists (select 1 from public.staff s where s.id = x)) then
+    raise exception 'Esa persona ya no está en tu equipo' using errcode = 'P0002';
+  end if;
+  delete from public.order_staff where order_id = p_order_id;
+  insert into public.order_staff (order_id, staff_id)
+  select distinct p_order_id, x from unnest(coalesce(p_staff_ids, '{}')) x;
+end $$;
+revoke all on function public.set_order_staff(uuid, uuid[]) from public, anon;
+grant execute on function public.set_order_staff(uuid, uuid[]) to authenticated;

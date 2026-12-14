@@ -31,7 +31,10 @@ import CostsAdmin from './CostsAdmin';
 import AgendaAdmin from './AgendaAdmin';
 import ServingLine from './ServingLine';
 import { canCustomersPay } from '../shared/payments';
-import { usesStock } from '../shared/catalog';
+import { usesStock, TABLEWARE, RENTAL } from '../shared/catalog';
+import StaffAdmin from './StaffAdmin';
+
+const TABLEWARE_OR_RENTAL = [TABLEWARE, RENTAL];
 import MenuItemsList from './MenuItemsList';
 import { serviceLabel, paymentSummary, DEPOSIT_PERCENT } from '../shared/pricing';
 
@@ -125,6 +128,7 @@ function AdminDashboard() {
     category: 'Breakfast',
     isVegetarian: false,
     isCombo: false,
+    returnable: false,
   });
   const [editingId, setEditingId] = useState(null);
   const [imageFile, setImageFile] = useState(null);
@@ -200,6 +204,7 @@ function AdminDashboard() {
       category: form.category || 'Breakfast',
       isVegetarian: form.isVegetarian,
       isCombo: form.isCombo,
+      returnable: TABLEWARE_OR_RENTAL.includes(form.category) && form.returnable,
     };
     if (!input.name) {
       setError('El nombre es obligatorio');
@@ -218,6 +223,7 @@ function AdminDashboard() {
         category: 'Breakfast',
         isVegetarian: false,
         isCombo: false,
+        returnable: false,
       });
       setImageFile(null);
       setEditingId(null);
@@ -240,6 +246,7 @@ function AdminDashboard() {
       category: product.category || 'Breakfast',
       isVegetarian: product.isVegetarian || false,
       isCombo: product.isCombo || false,
+      returnable: product.returnable || false,
     });
     setEditingId(product.id);
     setImageFile(null);
@@ -353,6 +360,7 @@ function AdminDashboard() {
           ['products', 'Productos', 'Ver productos'],
           ['menus', 'Menús', 'Ver menús'],
           ['orders', 'Pedidos', 'Ver pedidos'],
+          ['staff', 'Personal', 'Ver personal'],
           ['shopping', 'Compras', 'Ver lista de compras'],
           ['finance', 'Finanzas', 'Ver finanzas'],
           ['costs', 'Recetas y costos', 'Ver recetas y costos'],
@@ -495,6 +503,17 @@ function AdminDashboard() {
                 />
                 <span className="text-muted dark:text-dark-muted">Combo para Eventos</span>
               </label>
+              {TABLEWARE_OR_RENTAL.includes(form.category) && (
+                <label className="flex items-center gap-2 col-span-full">
+                  <input
+                    type="checkbox"
+                    checked={form.returnable}
+                    onChange={(e) => setForm({ ...form, returnable: e.target.checked })}
+                    className="h-5 w-5 text-primary focus:ring-primary dark:text-dark-primary dark:focus:ring-dark-primary"
+                  />
+                  <span className="text-muted dark:text-dark-muted">Se retira después del evento (vajilla o manteles propios)</span>
+                </label>
+              )}
               <div className="relative col-span-full">
                 <input
                   type="file"
@@ -548,6 +567,7 @@ function AdminDashboard() {
                         category: 'Breakfast',
                         isVegetarian: false,
                         isCombo: false,
+                        returnable: false,
                       });
                       setEditingId(null);
                       setImageFile(null);
@@ -589,7 +609,12 @@ function AdminDashboard() {
                   <h3 className="text-xl font-headline font-semibold mb-2">{product.name}</h3>
                   <p className="text-muted dark:text-dark-muted">{formatPrice(product.price)}</p>
                   <p className="text-muted dark:text-dark-muted">
-                    {usesStock(product) ? `Stock: ${product.stock}` : 'Sin stock (servicio o arriendo)'}
+                    {usesStock(product)
+                      ? `Stock: ${product.stock}`
+                      : product.stock > 0
+                        ? `Tienes ${product.stock} por día`
+                        : 'Sin límite por día'}
+                    {product.returnable && ' · se retira después del evento'}
                   </p>
                   <p className="text-muted dark:text-dark-muted">Categoría: {categoryLabel(product.category)}</p>
                   {product.isVegetarian && (
@@ -989,7 +1014,16 @@ function AdminDashboard() {
 
       {activeTab === 'payments' && <PaymentSettingsAdmin onSaved={setPaySettings} />}
 
-      {activeTab === 'agenda' && <AgendaAdmin orders={orders} products={products} />}
+      {activeTab === 'agenda' && (
+        <AgendaAdmin
+          orders={orders}
+          products={products}
+          onOrderChange={(o) => setOrders((prev) => prev.map((x) => (x.id === o.id ? o : x)))}
+          onGoToStaff={() => setActiveTab('staff')}
+        />
+      )}
+
+      {activeTab === 'staff' && <StaffAdmin orders={orders} />}
 
       {activeTab === 'shopping' && <ShoppingList orders={orders} onGoToCosts={() => setActiveTab('costs')} />}
 

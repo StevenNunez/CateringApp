@@ -33,6 +33,12 @@ function unwrap({ data, error }) {
   return data;
 }
 
+/** Como unwrap, pero un dato fuera de rango (check de la tabla) se explica con `message`. */
+const unwrapCheck = (res, message) => {
+  if (res.error?.code === '23514') throw new ApiError(message, '23514');
+  return unwrap(res);
+};
+
 // ---------- conversión filas (snake_case) ↔ app (camelCase) ----------
 const toProduct = (r) =>
   r && {
@@ -44,6 +50,7 @@ const toProduct = (r) =>
     category: r.category,
     isVegetarian: r.is_vegetarian,
     isCombo: r.is_combo,
+    returnable: Boolean(r.returnable),
     imageUrl: r.image_url,
     createdAt: r.created_at,
     updatedAt: r.updated_at,
@@ -57,6 +64,7 @@ const fromProduct = (p) => {
     category: p.category,
     is_vegetarian: p.isVegetarian,
     is_combo: p.isCombo,
+    returnable: p.returnable,
     image_url: p.imageUrl,
   };
   Object.keys(row).forEach((k) => row[k] === undefined && delete row[k]);
@@ -110,6 +118,10 @@ const toOrder = (r) => ({
   transferReportedAt: r.transfer_reported_at || null,
   contactPhone: r.contact_phone || '',
   notes: r.notes || '',
+  travelMinutes: r.travel_minutes ?? null,
+  pickupStatus: r.pickup_status || null,
+  pickupNotes: r.pickup_notes || '',
+  lossCharge: r.loss_charge || 0,
   status: r.status,
   createdAt: r.created_at,
   updatedAt: r.updated_at,
@@ -224,6 +236,28 @@ export async function updateOrderStatus(id, status) {
 /** Admin: registra cuánto lleva pagado el cliente (en pesos, entre 0 y el total). */
 export async function updateOrderPayment(id, amountPaid) {
   unwrap(await supabase.from('orders').update({ amount_paid: amountPaid }).eq('id', id).select('id').single());
+}
+
+/**
+ * Admin: datos para el servicio. Solo se cambian las claves que vienen.
+ *   travelMinutes: minutos de viaje (null = sin anotar)
+ *   pickupStatus: null (pendiente) | 'done' (retirado completo) | 'missing' (faltó algo)
+ *   pickupNotes: qué faltó o se rompió · lossCharge: cuánto cobrar por eso
+ */
+export async function updateOrderService(id, { travelMinutes, pickupStatus, pickupNotes, lossCharge }) {
+  const row = {
+    travel_minutes: travelMinutes,
+    pickup_status: pickupStatus,
+    pickup_notes: pickupNotes === undefined ? undefined : pickupNotes.trim() || null,
+    loss_charge: lossCharge === undefined ? undefined : Math.round(lossCharge),
+  };
+  Object.keys(row).forEach((k) => row[k] === undefined && delete row[k]);
+  return toOrder(
+    unwrapCheck(
+      await supabase.from('orders').update(row).eq('id', id).select().single(),
+      'Revisa los datos: viaje de 0 a 600 minutos, nota de hasta 300 caracteres y cobro de 0 o más'
+    )
+  );
 }
 
 // ---------- pagos ----------
@@ -346,16 +380,28 @@ export async function saveRecipe(productId, items) {
   unwrap(await supabase.rpc('save_recipe', { p_product_id: productId, p_items: items }));
 }
 
+const COST_COLUMNS = 'waiter_cost, setup_minutes, max_people_per_day';
+const toCostSettings = (r) => ({
+  waiterCost: r?.waiter_cost || 0,
+  setupMinutes: r?.setup_minutes ?? 30,
+  maxPeoplePerDay: r?.max_people_per_day || 0,
+});
+
+/** { waiterCost, setupMinutes (llegar antes para montar), maxPeoplePerDay (0 = sin límite) } */
 export async function getCostSettings() {
-  const row = unwrap(await supabase.from('cost_settings').select('waiter_cost').maybeSingle());
-  return { waiterCost: row?.waiter_cost || 0 };
+  return toCostSettings(unwrap(await supabase.from('cost_settings').select(COST_COLUMNS).maybeSingle()));
 }
 
-export async function saveCostSettings({ waiterCost }) {
-  const row = unwrap(
-    await supabase.from('cost_settings').update({ waiter_cost: Math.round(waiterCost) }).eq('id', true).select('waiter_cost').single()
+/** Guarda solo las claves que vienen. */
+export async function saveCostSettings({ waiterCost, setupMinutes, maxPeoplePerDay }) {
+  const row = { waiter_cost: waiterCost, setup_minutes: setupMinutes, max_people_per_day: maxPeoplePerDay };
+  Object.keys(row).forEach((k) => (row[k] === undefined ? delete row[k] : (row[k] = Math.round(row[k]))));
+  return toCostSettings(
+    unwrapCheck(
+      await supabase.from('cost_settings').update(row).eq('id', true).select(COST_COLUMNS).single(),
+      'Revisa los datos: montaje de 0 a 600 minutos y máximo de personas de 0 a 100.000'
+    )
   );
-  return { waiterCost: row.waiter_cost };
 }
 
 const toExpense = (r) => ({ id: r.id, spentOn: r.spent_on, description: r.description, amount: r.amount });
@@ -379,6 +425,41 @@ export async function createExpense(input) {
 
 export async function deleteExpense(id) {
   unwrap(await supabase.from('expenses').delete().eq('id', id));
+}
+
+// ---------- personal (solo admin) ----------
+const toStaff = (r) => ({ id: r.id, name: r.name, phone: r.phone || '', role: r.role, active: r.active });
+const STAFF_INVALID = 'Escribe el nombre (máximo 80 caracteres); el teléfono puede tener hasta 30';
+const fromStaff = (p) => ({ name: (p.name || '').trim(), phone: (p.phone || '').trim(), role: p.role, active: p.active ?? true });
+
+export async function listStaff() {
+  return unwrap(await supabase.from('staff').select('*').order('name')).map(toStaff);
+}
+
+/** input: { name, phone, role: 'waiter'|'driver'|'kitchen'|'setup'|'other', active } */
+export async function createStaff(input) {
+  return toStaff(unwrapCheck(await supabase.from('staff').insert(fromStaff(input)).select().single(), STAFF_INVALID));
+}
+
+export async function updateStaff(id, input) {
+  return toStaff(unwrapCheck(await supabase.from('staff').update(fromStaff(input)).eq('id', id).select().single(), STAFF_INVALID));
+}
+
+export async function deleteStaff(id) {
+  unwrap(await supabase.from('staff').delete().eq('id', id));
+}
+
+/** { [orderId]: [staffId] } */
+export async function listAssignments() {
+  const rows = unwrap(await supabase.from('order_staff').select('order_id, staff_id'));
+  const out = {};
+  rows.forEach((r) => (out[r.order_id] ||= []).push(r.staff_id));
+  return out;
+}
+
+/** Reemplaza quién va a un servicio. */
+export async function setOrderStaff(orderId, staffIds) {
+  unwrap(await supabase.rpc('set_order_staff', { p_order_id: orderId, p_staff_ids: staffIds }));
 }
 
 // ---------- imágenes ----------

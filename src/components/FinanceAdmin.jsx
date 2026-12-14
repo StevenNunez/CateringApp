@@ -61,6 +61,7 @@ export default function FinanceAdmin({ orders, onGoToCosts }) {
     ['Ingredientes', -f.ingredientCost, f.revenue ? pct(f.ingredientCost / f.revenue) + ' de lo vendido' : ''],
     ['Garzones', -f.waitersCost, data.waiterCost ? `${formatPrice(data.waiterCost)} c/u` : 'Configura cuánto les pagas'],
     ['Otros gastos', -f.otherCost, `${f.expenses.length} registrados`],
+    ...(f.lossCharges ? [['Cobros por pérdidas', f.lossCharges, 'vajilla o manteles que no volvieron']] : []),
   ];
 
   return (

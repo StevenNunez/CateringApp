@@ -5,7 +5,7 @@
 import catalog from './products.json';
 import sampleMenus from './menus.json';
 
-const KEY = 'cateringapp-mock-v4';
+const KEY = 'cateringapp-mock-v5';
 
 export const MOCK_PASSWORD = 'Demo1234';
 const SEED_USERS = [
@@ -24,6 +24,7 @@ function seed() {
       category: p.category,
       isVegetarian: p.isVegetarian,
       isCombo: p.isCombo,
+      returnable: Boolean(p.returnable),
       imageUrl: null, // las fotos antiguas (Firebase) ya no existen
       createdAt: now,
       updatedAt: now,
@@ -41,7 +42,7 @@ function seed() {
     createdAt: now,
     updatedAt: now,
   }));
-  return { users: SEED_USERS, session: null, products, menus, orders: [], slots: {} };
+  return { users: SEED_USERS, session: null, products, menus, orders: [], slots: {}, staff: [], assignments: {} };
 }
 
 let state;

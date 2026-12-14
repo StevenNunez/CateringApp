@@ -326,6 +326,88 @@ await run('Arma tu menú, garzones y admin', {}, [
     await recipe.getByRole('button', { name: 'Guardar receta' }).click();
     await p.getByText('Receta de Arroz Chaufa guardada').first().waitFor();
   }],
+  ['el admin arma su equipo en Personal', async (p) => {
+    await p.getByRole('button', { name: 'Ver personal' }).click();
+    await p.getByText('Agrega a tus garzones, choferes y ayudantes').waitFor();
+    await p.fill('#staffName', 'Pedro Soto');
+    await p.fill('#staffPhone', '9 5555 4444');
+    await p.getByRole('button', { name: 'Agregar' }).click();
+    await p.getByText('Persona agregada').first().waitFor();
+    await p.fill('#staffName', 'Rosa Díaz');
+    await p.selectOption('#staffRole', 'driver');
+    await p.getByRole('button', { name: 'Agregar' }).click();
+    await p.locator('li', { hasText: 'Rosa Díaz' }).getByText('· Chofer').waitFor();
+  }],
+  ['en la agenda anota el viaje, asigna el equipo y ve a qué hora salir', async (p) => {
+    await p.getByRole('button', { name: 'Ver agenda de servicios' }).click();
+    await p.getByLabel('Hasta').fill(eventDate);
+    await p.getByLabel('Desde').fill(eventDate);
+    const card = p.locator('article[aria-label^="Servicio #"]').first();
+    await card.getByText('Falta 1 garzón por asignar').waitFor();
+    await card.getByText('Hora de salida: anota el viaje').waitFor();
+    await card.getByLabel('Minutos de viaje').fill('40');
+    await card.getByLabel('Minutos de viaje').press('Enter');
+    await card.getByTestId('leave-at').getByText('12:50').waitFor(); // 14:00 − 40 de viaje − 30 para montar
+    await card.getByRole('button', { name: 'Asignar equipo' }).click();
+    await card.getByLabel(/Pedro Soto/).check();
+    await card.getByLabel(/Rosa Díaz/).check();
+    await card.getByRole('button', { name: 'Guardar equipo' }).click();
+    await p.getByText('Equipo guardado').first().waitFor();
+    await card.locator('li', { hasText: 'Pedro Soto' }).waitFor();
+    if (await card.getByText('Falta 1 garzón por asignar').count()) throw new Error('sigue pidiendo garzones');
+    // La hoja de Pedro en Personal tiene su servicio y la hora de salida.
+    await p.getByRole('button', { name: 'Ver personal' }).click();
+    await p.getByLabel('Hasta').fill(eventDate);
+    await p.getByLabel('Desde').fill(eventDate);
+    const pedro = p.locator('article[aria-label="Servicios de Pedro Soto"]');
+    await pedro.getByText('salir 12:50').waitFor();
+    await pedro.getByText('Montar a las 13:30 en la sala 2.', { exact: false }).waitFor();
+    await p.getByRole('button', { name: 'Imprimir hoja de Pedro Soto' }).waitFor();
+  }],
+  ['con un máximo de personas por día, el cliente ya no puede elegir un día lleno', async (p) => {
+    await p.getByRole('button', { name: 'Ver agenda de servicios' }).click();
+    await p.getByText('Ajustes del servicio').click();
+    await p.fill('#maxPeoplePerDay', '10');
+    await p.getByRole('button', { name: 'Guardar ajustes' }).click();
+    await p.getByText('Ajustes guardados').first().waitFor();
+    await p.getByText('máx. 10 personas por día').waitFor();
+    await p.getByRole('button', { name: 'Cerrar sesión' }).first().click();
+    await p.waitForURL(`${B}/`);
+    await p.goto(`${B}/login`);
+    await login(p, 'demo@cateringapp.test');
+    await p.waitForURL(`${B}/`);
+    await p.goto(`${B}/products`);
+    await p.getByRole('button', { name: 'Elegir el menú Almuerzo Peruano' }).click();
+    await p.fill('#eventDate', eventDate);
+    await p.getByText('No quedan horarios para esa fecha. Prueba con otro día.').waitFor();
+    await p.getByRole('button', { name: 'Cerrar pedido' }).click();
+  }],
+  ['después del evento, el admin registra el retiro de manteles con lo que faltó', async (p) => {
+    await p.getByRole('button', { name: 'Cerrar sesión' }).first().click();
+    await p.waitForURL(`${B}/`);
+    // El demo no deja pedir fechas pasadas: se mueve el pedido a ayer para simular que ya pasó.
+    await p.evaluate(() => {
+      const key = 'cateringapp-mock-v5';
+      const s = JSON.parse(localStorage.getItem(key));
+      const d = new Date(Date.now() - 86_400_000);
+      const y = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      s.orders.forEach((o) => (o.eventDate = y));
+      localStorage.setItem(key, JSON.stringify(s));
+    });
+    await p.goto(`${B}/login`);
+    await login(p, 'admin-demo@cateringapp.test');
+    await p.waitForURL(/\/admin$/);
+    const pickups = p.locator('section[aria-label="Retiros pendientes"]');
+    await pickups.getByText('Retiros pendientes (1)').waitFor();
+    await pickups.getByText('2 Mantel').waitFor();
+    if (await pickups.getByText('Desechables').count()) throw new Error('los desechables no se retiran');
+    await pickups.getByRole('button', { name: 'Falta algo' }).click();
+    await pickups.getByLabel('¿Qué faltó o se rompió?').fill('1 mantel manchado');
+    await pickups.getByLabel('Cobrar al cliente ($)').fill('4000');
+    await pickups.getByRole('button', { name: 'Guardar' }).click();
+    await p.getByText('Faltante registrado').first().waitFor();
+    await pickups.waitFor({ state: 'detached' });
+  }],
 ]);
 
 await run('Celular', { ...devices['iPhone 13'] }, [
