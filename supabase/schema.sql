@@ -883,3 +883,25 @@ begin
 end $$;
 revoke all on function public.set_order_staff(uuid, uuid[]) from public, anon;
 grant execute on function public.set_order_staff(uuid, uuid[]) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- Endurecimiento (avisos del linter de Supabase)
+-- Las funciones de trigger no se llaman por la API: se quita EXECUTE a los roles
+-- de la API (el trigger sigue funcionando). Las funciones auxiliares quedan con
+-- search_path fijo.
+-- ---------------------------------------------------------------------------
+do $$
+declare f regprocedure;
+begin
+  for f in
+    select p.oid::regprocedure from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public' and p.prorettype = 'trigger'::regtype
+  loop
+    execute format('revoke execute on function %s from public, anon, authenticated', f);
+  end loop;
+end $$;
+alter function public.custom_menu_min_people() set search_path = public;
+alter function public.delivery_slots() set search_path = public;
+alter function public.order_amount_due(int, int, text, text) set search_path = public;
+alter function public.touch_updated_at() set search_path = public;
+alter function public.orders_payment_touch() set search_path = public;
