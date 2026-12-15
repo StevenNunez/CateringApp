@@ -68,7 +68,8 @@ docs/SUPABASE.md         guía de puesta en marcha
 
 **Reglas del negocio:**
 - Horarios de entrega de 10:00 a 20:00, cada 2 horas.
-- Máximo 2 pedidos por horario.
+- Máximo 2 pedidos por horario y, si se fija, un máximo de personas por horario: un horario donde el pedido no cabe no se ofrece.
+- Cancelar un pedido libera su horario y devuelve el stock de sus extras. Un pedido cancelado no se puede reabrir (el cliente hace uno nuevo).
 - Para el mismo día, 2 horas de anticipación.
 
 Se cambian en `supabase/schema.sql` (`delivery_slots`, `available_times`) y en `src/shared/rules.js`.
@@ -96,7 +97,7 @@ Mercado Pago (Checkout Pro, Edge Function `payments`) y transferencia bancaria c
 ## Agenda y personal (admin)
 
 - **Agenda** (pestaña inicial del panel): los servicios por día con avisos (sin abono, sin confirmar, sin teléfono, garzones sin asignar), el saldo a cobrar en la entrega, llamar/WhatsApp/cómo llegar, las indicaciones del cliente y listas para cargar (comida y qué llevar). Con los **minutos de viaje** de cada servicio calcula **a qué hora salir** (entrega − viaje − minutos para montar). Avisa si en un día no alcanzan la vajilla, los manteles o los garzones que tienes (su *Stock*), si se pasa del **máximo de personas por día** o si una persona está en dos servicios. Se imprime una hoja por servicio o por día.
-- **Ajustes del servicio** (en la Agenda): minutos para montar y máximo de personas por día (0 = sin límite). Un día lleno ya no ofrece horarios y un pedido que lo pase se rechaza (`day_people_left` en `create_order_internal`).
+- **Ajustes del servicio** (en la Agenda): minutos para montar y máximo de personas por día y por horario (0 = sin límite). Un día o un horario lleno ya no se ofrece y un pedido que lo pase se rechaza (`day_people_left` y `slot_people_left` en `create_order_internal`; `available_times` recibe las personas del pedido).
 - **Retiros pendientes**: la vajilla y los manteles marcados *“Se retira después del evento”* (Panel → Productos) de eventos ya hechos, hasta marcarlos como retirados o registrar lo que faltó y cuánto cobrar (suma en Finanzas).
 - **Personal**: tu equipo (garzones, choferes, cocina…) con su teléfono; se asigna a cada servicio desde la Agenda y cada persona tiene su hoja con sus servicios y horas de salida. Tablas `staff` y `order_staff`, solo para el admin.
 

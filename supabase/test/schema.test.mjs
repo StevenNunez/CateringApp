@@ -538,3 +538,62 @@ test('personal: solo el admin ve y asigna su equipo', async () => {
   await rows(jefa, 'delete from staff where id = $1', [s2.id]);
   assert.equal((await rows(jefa, 'select count(*)::int n from order_staff where order_id = $1', [r.id]))[0].n, 0);
 });
+
+test('cancelar libera el horario y devuelve el stock de los extras; un cancelado no se reabre', async () => {
+  const date = futureDate(95);
+  const coca = (await product('cocacola')).id;
+  const before = (await stocks())[coca];
+  const slotCount = async () =>
+    (await admin.query('select count from slot_bookings where event_date = $1 and delivery_time = $2', [date, '12:00'])).rows[0]?.count;
+  const r1 = await placeOrder(ana, { date, extras: [['cocacola', 3], ['Servicio de garzón', 1], ['Mantel', 2]] });
+  await placeOrder(beto, { date });
+  assert.equal(await slotCount(), 2);
+  assert.ok(!(await rows(ana, 'select available_times($1) as t', [date]))[0].t.includes('12:00'));
+  assert.equal((await stocks())[coca], before - 3);
+
+  // Cambiar a otro estado no toca cupos ni stock.
+  await rows(jefa, `update orders set status = 'Confirmed' where id = $1`, [r1.id]);
+  assert.equal(await slotCount(), 2);
+
+  await rows(jefa, `update orders set status = 'Cancelled' where id = $1`, [r1.id]);
+  assert.equal(await slotCount(), 1);
+  assert.equal((await stocks())[coca], before);
+  assert.ok((await rows(ana, 'select available_times($1) as t', [date]))[0].t.includes('12:00'));
+  await placeOrder(ana, { date }); // el horario liberado se puede volver a tomar
+
+  // Cancelar dos veces no descuenta de nuevo; reabrir está prohibido.
+  await rows(jefa, `update orders set status = 'Cancelled' where id = $1`, [r1.id]);
+  assert.equal(await slotCount(), 2);
+  await assert.rejects(rows(jefa, `update orders set status = 'Pending' where id = $1`, [r1.id]), /no se puede reabrir/);
+  assert.equal((await stocks())[coca], before);
+});
+
+test('máximo de personas por horario: no ofrece el horario si el pedido no cabe y no se puede pasar', async () => {
+  const date = futureDate(96);
+  assert.equal((await rows(ana, 'update cost_settings set max_people_per_slot = 1 where id returning id')).length, 0);
+  await denied(rows(ana, 'select slot_people_left($1, $2)', [date, '12:00']));
+  await rows(jefa, 'update cost_settings set max_people_per_slot = 30 where id');
+  try {
+    await placeOrder(ana, { date, people: 20 });
+    // 20 de 30 en las 12:00: caben 10 más, no 11.
+    assert.ok((await rows(ana, 'select available_times($1, $2) as t', [date, 10]))[0].t.includes('12:00'));
+    assert.ok(!(await rows(ana, 'select available_times($1, $2) as t', [date, 11]))[0].t.includes('12:00'));
+    assert.ok((await rows(ana, 'select available_times($1, $2) as t', [date, 30]))[0].t.includes('14:00'));
+    assert.deepEqual((await rows(ana, 'select available_times($1, $2) as t', [date, 31]))[0].t, []);
+    await assert.rejects(placeOrder(beto, { date, people: 11 }), /A esa hora solo podemos atender 10 personas más/);
+    await assert.rejects(placeOrder(beto, { date, people: 31, slot: '14:00' }), /Cada horario recibe hasta 30 personas/);
+    // Dos pedidos de 20 a la vez en un horario de 30 vacío: solo uno entra.
+    const results = await Promise.allSettled([
+      placeOrder(ana, { date, people: 20, slot: '18:00' }),
+      placeOrder(beto, { date, people: 20, slot: '18:00' }),
+    ]);
+    // Según quién llega segundo, el aviso dice que se llenó o cuántos lugares quedan.
+    assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1);
+    assert.match(results.find((r) => r.status === 'rejected').reason.message, /no está disponible|se acaba de llenar|solo podemos atender 10 personas más/);
+    // Cancelar devuelve los lugares.
+    await admin.query(`update orders set status = 'Cancelled' where event_date = $1 and people_count = 20 and delivery_time = '12:00'`, [date]);
+    assert.ok((await rows(ana, 'select available_times($1, $2) as t', [date, 20]))[0].t.includes('12:00'));
+  } finally {
+    await admin.query('update cost_settings set max_people_per_slot = 0');
+  }
+});

@@ -113,6 +113,8 @@ function StatusSelect({ order, statuses, onChange }) {
     <select
       value={order.status || 'Pending'}
       onChange={(e) => onChange(order.id, e.target.value)}
+      disabled={order.status === 'Cancelled'}
+      title={order.status === 'Cancelled' ? 'Un pedido cancelado no se puede reabrir' : undefined}
       className="input min-w-[10rem]"
       aria-label={`Actualizar estado del pedido ${orderCode(order.id)}`}
     >
@@ -284,6 +286,14 @@ function AdminDashboard() {
   };
 
   const handleUpdateStatus = async (orderId, newStatus) => {
+    if (
+      newStatus === 'Cancelled' &&
+      !window.confirm(
+        'Al cancelar se libera el horario y vuelve el stock de los extras. Un pedido cancelado no se puede reabrir. ¿Cancelar el pedido?'
+      )
+    ) {
+      return;
+    }
     try {
       await updateOrderStatus(orderId, newStatus);
       setOrders((prev) =>
@@ -291,6 +301,10 @@ function AdminDashboard() {
           order.id === orderId ? { ...order, status: newStatus } : order
         )
       );
+      if (newStatus === 'Cancelled') {
+        // El stock de los extras volvió: recarga los productos para mostrarlo.
+        listProducts().then(setProducts).catch(() => {});
+      }
       toast.success(`Estado actualizado a ${getStatusText(newStatus)}`);
     } catch (error) {
       console.error('Error updating status:', error);
