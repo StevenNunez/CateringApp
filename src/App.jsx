@@ -4,7 +4,8 @@ import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-d
 import { AuthProvider } from './contexts/AuthContext';
 import Navbar from './components/Navbar';
 import DemoBanner from './components/DemoBanner';
-import Footer from './components/Footer'; 
+import Footer from './components/Footer';
+import WhatsAppButton from './components/WhatsAppButton';
 import Home from './pages/Home';
 import Products from './pages/Products';
 import BuildMenu from './pages/BuildMenu';
@@ -62,6 +63,7 @@ function App() {
             </ErrorBoundary>
           </main>
           <Footer />
+          <WhatsAppButton />
           <ToastContainer
             position="bottom-right"
             autoClose={3000}

@@ -14,7 +14,8 @@ import {
   Settings,
   UserPlus,
 } from 'lucide-react';
-import { formatPrice, formatLongDate, orderCode } from '../utils/format';
+import { formatPrice, formatLongDate, orderCode, toLocalDateString } from '../utils/format';
+import { waLink, reminderMessage } from '../shared/whatsapp';
 import { getStatusText, getStatusColor } from '../constants/orderStatus';
 import { serviceLabel } from '../shared/pricing';
 import {
@@ -52,6 +53,24 @@ function CheckList({ title, rows }) {
         ))}
       </ul>
     </div>
+  );
+}
+
+/** Recordatorio por WhatsApp (mensaje escrito) para los servicios de mañana. */
+function ReminderButton({ order }) {
+  if (order.eventDate !== toLocalDateString(new Date(Date.now() + 86_400_000))) return null;
+  if (['Cancelled', 'Delivered'].includes(order.status)) return null;
+  const href = waLink(order.contactPhone, reminderMessage(order, window.location.origin));
+  if (!href) return null;
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="btn btn-sm bg-success text-white hover:bg-success/90 mt-1 print:hidden"
+    >
+      <MessageCircle className="w-4 h-4" aria-hidden="true" /> Enviar recordatorio por WhatsApp
+    </a>
   );
 }
 
@@ -278,6 +297,7 @@ function ServiceCard({ service, printable = false, setupMinutes, staff, onTravel
             <strong>{o.userName || 'Cliente'}</strong> <span className="text-muted">{o.userEmail}</span>
           </p>
           <ContactLines order={o} />
+          <ReminderButton order={o} />
         </div>
         <div className="space-y-2">
           <div

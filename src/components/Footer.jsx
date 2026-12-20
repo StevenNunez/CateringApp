@@ -27,7 +27,7 @@ function Footer() {
   ];
 
   return (
-    <footer className="bg-surface border-t border-line py-12 print:hidden">
+    <footer className="bg-surface border-t border-line pt-12 pb-24 print:hidden">
       <div className="container mx-auto px-4">
         <div className={`grid grid-cols-1 gap-8 ${SOCIAL.length ? 'md:grid-cols-3' : 'md:grid-cols-2'}`}>
           <div>

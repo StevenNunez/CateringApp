@@ -43,7 +43,7 @@ const esc = (s: unknown) =>
 const clp = (n: number) => '$' + Math.round(n || 0).toLocaleString('es-CL');
 const code = (id: string) => '#' + id.replace(/-/g, '').slice(0, 6).toUpperCase();
 const longDate = (d: string) =>
-  new Date(d + 'T12:00:00Z').toLocaleDateString('es-CL', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
+  new Date(d + 'T12:00:00Z').toLocaleDateString('es-CL', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).replace(',', '');
 
 function layout(m: Mail, brand: string) {
   const cta = m.cta
@@ -59,6 +59,26 @@ ${m.body}${cta}
 </td></tr>
 <tr><td style="padding:16px 28px;background:#faf7f2;color:#7a7268;font-size:12px">Recibes este correo porque tienes una cuenta en ${esc(brand)}.</td></tr>
 </table></td></tr></table></body></html>`;
+}
+
+// WhatsApp de un toque (mismo texto que src/shared/whatsapp.js → reminderMessage).
+const waNumber = (phone: string) => {
+  const d = String(phone || '').replace(/\D/g, '');
+  if (d.length === 9 && d.startsWith('9')) return `56${d}`;
+  return d.length >= 8 && d.length <= 15 ? d : null;
+};
+const waLink = (phone: string, text: string) => {
+  const n = waNumber(phone);
+  return n ? `https://wa.me/${n}?text=${encodeURIComponent(text)}` : null;
+};
+function reminderText(o: any, site: string) {
+  const name = String(o.user_name || '').trim().split(/\s+/)[0];
+  const pend = Math.max((o.total || 0) - (o.amount_paid || 0), 0);
+  return `${name ? `Hola ${name} 👋` : 'Hola 👋'}\nTe recordamos tu pedido ${code(o.id)} para mañana, ${longDate(o.event_date)} a las ${o.delivery_time}, en ${o.address}.\n${
+    pend <= 0 ? 'Tu pedido está pagado completo ✅'
+      : (o.amount_paid || 0) < Math.ceil((o.total || 0) / 2) ? `Falta pagar ${clp(Math.ceil((o.total || 0) / 2) - (o.amount_paid || 0))} del abono.`
+      : `El saldo de ${clp(pend)} se paga el día de la entrega.`
+  }\n¿Todo sigue igual? Si cambió algo, respóndenos por aquí.${site ? `\n\nVer tu pedido: ${site}/orders` : ''}`;
 }
 
 const SERVICE_LABEL: Record<string, string> = {
@@ -156,6 +176,30 @@ async function buildMails(kind: string, ref: string, s: Settings): Promise<Mail[
     }];
   }
 
+  if (kind === 'admin_day') {
+    // Resumen para el admin de los servicios de un día, con el recordatorio por WhatsApp listo para enviar.
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(ref)) throw new Error('fecha inválida');
+    const { data: orders, error } = await db.from('orders').select('*').eq('event_date', ref)
+      .not('status', 'in', '("Cancelled","Delivered")').order('delivery_time');
+    if (error) throw new Error('no se pudieron leer los pedidos');
+    if (!orders?.length) return [];
+    const items = orders.map((o: any) => {
+      const wa = waLink(o.contact_phone, reminderText(o, site));
+      const pend = Math.max((o.total || 0) - (o.amount_paid || 0), 0);
+      return `<li style="margin:0 0 14px;line-height:1.5"><strong>${esc(o.delivery_time)} · ${code(o.id)} · ${esc(o.user_name || o.user_email)}</strong><br>
+${esc(o.people_count)} personas · ${esc(o.address)}<br>
+${o.contact_phone ? `Tel: ${esc(o.contact_phone)}` : 'Sin teléfono'} · ${pend > 0 ? `Por cobrar: ${clp(pend)}` : 'Pagado'}<br>
+${wa ? `<a href="${esc(wa)}" style="color:#15803d;font-weight:700">Enviar recordatorio por WhatsApp</a>` : ''}</li>`;
+    }).join('');
+    return admins.map((to) => ({
+      to,
+      subject: `Mañana: ${orders.length} ${orders.length === 1 ? 'servicio' : 'servicios'} · ${longDate(ref)}`,
+      title: `Servicios de mañana (${longDate(ref)})`,
+      body: `<p style="line-height:1.6">A cada cliente ya le llegó el recordatorio por correo. Toca "Enviar recordatorio por WhatsApp" para mandárselo también por ahí.</p><ul style="padding-left:18px;font-size:14px">${items}</ul>`,
+      cta: site ? { label: 'Abrir la agenda', href: `${site}/admin` } : undefined,
+    }));
+  }
+
   const [orderId, status] = ref.split(':');
   const { data: order, error } = await db.from('orders').select('*').eq('id', orderId).single();
   if (error || !order) throw new Error('pedido no encontrado');
@@ -220,6 +264,22 @@ async function buildMails(kind: string, ref: string, s: Settings): Promise<Mail[
       body: `<p style="line-height:1.6"><strong>${esc(order.user_name || '')}</strong> (${esc(order.user_email)}) avisó que transfirió para el pedido <strong>${code(order.id)}</strong>. Revisa tu cuenta y, si llegó, regístralo en el panel (Pedidos → Registrar abono o pago).</p>${orderTable(order)}`,
       cta: site ? { label: 'Abrir el panel', href: `${site}/admin` } : undefined,
     }));
+  }
+
+  if (kind === 'reminder') {
+    // ref = "<pedido>:<fecha>": si la fecha cambió o el pedido se canceló, no se recuerda.
+    if (order.event_date !== status || ['Cancelled', 'Delivered'].includes(order.status)) return [];
+    const pend = Math.max((order.total || 0) - (order.amount_paid || 0), 0);
+    return [{
+      to: order.user_email,
+      subject: `Mañana llega tu pedido ${code(order.id)}`,
+      title: '¡Mañana es tu evento!',
+      body: `<p style="line-height:1.6">Te recordamos tu pedido <strong>${code(order.id)}</strong> para mañana, <strong>${esc(longDate(order.event_date))}</strong>, a las <strong>${esc(order.delivery_time)}</strong> en <strong>${esc(order.address)}</strong>.</p>
+<p style="line-height:1.6">${pend <= 0 ? 'Tu pedido está pagado completo.'
+      : (order.amount_paid || 0) < deposit(order.total) ? `Falta pagar <strong>${clp(deposit(order.total) - (order.amount_paid || 0))}</strong> del abono.`
+      : `El saldo de <strong>${clp(pend)}</strong> se paga el día de la entrega.`} Si cambió algo, respóndenos o escríbenos por WhatsApp.</p>${orderTable(order)}`,
+      cta: site ? { label: 'Ver mi pedido', href: `${site}/orders` } : undefined,
+    }];
   }
 
   throw new Error(`tipo desconocido: ${kind}`);

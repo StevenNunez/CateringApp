@@ -90,6 +90,12 @@ Agrega el correo a la lista `admin_emails` en `public.app_settings` (ver `docs/S
 
 Los correos de la cuenta los envía Supabase Auth con el SMTP configurado en el panel. Los de la app (bienvenida, pedido recibido, aviso al admin y cambios de estado) los envía la Edge Function `notify`. La configuración está en `docs/SUPABASE.md`, paso 5.
 
+## Avisos al cliente (WhatsApp, app y correo)
+
+- **WhatsApp de un toque:** en *Panel → Pedidos* cada pedido tiene "Avisar por WhatsApp", con el mensaje del estado actual ya escrito. También hay "Enviar comprobante por WhatsApp" en los pagos y "Enviar recordatorio por WhatsApp" en la Agenda para los servicios de mañana. Los textos están en `src/shared/whatsapp.js`; el número del negocio es `BUSINESS_WHATSAPP` en el mismo archivo.
+- **App:** *Mis pedidos* se actualiza sola cada 30 segundos y al volver a la pestaña, y avisa si cambió el estado o se registró un pago. Hay un botón flotante para que el cliente escriba por WhatsApp.
+- **Correo:** además de los avisos de arriba, todos los días a las 10:00 de Chile (`pg_cron`) sale el recordatorio "Mañana llega tu pedido" a cada cliente, y al admin un resumen de los servicios de mañana con los enlaces de WhatsApp listos.
+
 ## Pagos
 
 Mercado Pago (Checkout Pro, Edge Function `payments`) y transferencia bancaria con los datos que el admin carga en **Panel → Pagos**. La configuración está en `docs/SUPABASE.md`, paso 6.

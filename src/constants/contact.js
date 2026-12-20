@@ -1,7 +1,11 @@
 /** Datos de contacto del negocio (un solo lugar para cambiarlos). */
-export const CONTACT_EMAIL = 'soporte@cateringapps.com';
-export const CONTACT_PHONE = '+56 9 1234 5678';
-export const CONTACT_PHONE_HREF = 'tel:+56912345678';
+import { BUSINESS_WHATSAPP } from '../shared/whatsapp.js';
+
+export const CONTACT_EMAIL = 'soporte@cateringapps.com'; // TODO: correo real del negocio
+export const CONTACT_PHONE = '+56 9 3093 8222';
+export const CONTACT_PHONE_HREF = `tel:+${BUSINESS_WHATSAPP}`;
+/** Chat de WhatsApp del negocio (sin mensaje). */
+export const WHATSAPP_URL = `https://wa.me/${BUSINESS_WHATSAPP}`;
 
 /**
  * Redes sociales. Deja la URL vacía para ocultar el ícono en el pie de página.
@@ -10,5 +14,5 @@ export const CONTACT_PHONE_HREF = 'tel:+56912345678';
 export const SOCIAL_LINKS = {
   instagram: '',
   facebook: '',
-  whatsapp: '',
+  whatsapp: WHATSAPP_URL,
 };

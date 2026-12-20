@@ -11,6 +11,7 @@
  * (p. ej. el kit desechable: plato, cubiertos, vaso y servilleta); si no la
  * tienen, no se avisa: puede ser vajilla propia que se lleva y se retira.
  */
+import { waNumber, waLink } from './whatsapp.js';
 
 export const INGREDIENT_UNITS = [
   { value: 'kg', label: 'Kilo (kg)', recipe: 'g', per: 1000 },
@@ -397,12 +398,10 @@ export function serviceSheet(order) {
 
 /** Enlaces útiles: llamar, WhatsApp y cómo llegar. */
 export function contactLinks(order) {
-  const digits = (order.contactPhone || '').replace(/\D/g, '');
-  // Chile: un celular de 9 dígitos sin código de país se completa con 56.
-  const intl = digits.length === 9 && digits.startsWith('9') ? `56${digits}` : digits;
+  const intl = waNumber(order.contactPhone);
   return {
-    tel: digits ? `tel:+${intl}` : null,
-    whatsapp: digits ? `https://wa.me/${intl}` : null,
+    tel: intl ? `tel:+${intl}` : null,
+    whatsapp: waLink(order.contactPhone),
     maps: order.address ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(order.address)}` : null,
   };
 }

@@ -63,6 +63,8 @@ await run('Escritorio', { viewport: { width: 1366, height: 850 } }, [
   ['un visitante ve la portada con menús', async (p) => {
     await p.goto(B);
     await p.locator('[aria-label^="Menú "]').first().waitFor();
+    const fab = await p.getByRole('link', { name: 'Escríbenos por WhatsApp' }).getAttribute('href');
+    if (!fab.startsWith('https://wa.me/56930938222?text=')) throw new Error(`botón de WhatsApp mal armado: ${fab}`);
   }],
   ['los menús son públicos, por servicio y con su precio por persona', async (p) => {
     await p.goto(`${B}/products`);
@@ -170,6 +172,14 @@ await run('Escritorio', { viewport: { width: 1366, height: 850 } }, [
     await p.getByText('Transferencia informada').first().waitFor();
     await p.getByRole('button', { name: 'Registrar pago total' }).click();
     await p.getByText(`Pago registrado: ${money(TOTAL)}`).first().waitFor();
+    // Aviso por WhatsApp de un toque: número del cliente y mensaje del estado ya escrito.
+    const wa = p.getByRole('link', { name: /^Avisar por WhatsApp: Confirmado/ }).first();
+    const href = decodeURIComponent(await wa.getAttribute('href'));
+    if (!href.startsWith('https://wa.me/569') || !/está confirmado/.test(href) || !/pagado completo/.test(href)) {
+      throw new Error(`aviso de WhatsApp mal armado: ${href}`);
+    }
+    const receipt = decodeURIComponent(await p.getByRole('link', { name: 'Enviar comprobante por WhatsApp' }).first().getAttribute('href'));
+    if (!/Recibimos tu pago/.test(receipt)) throw new Error('comprobante de WhatsApp mal armado');
   }],
   ['el admin guarda los datos bancarios en Pagos', async (p) => {
     await p.getByRole('button', { name: 'Ver datos de pago' }).click();

@@ -1,9 +1,11 @@
 
-import { useState, useEffect, useContext, useCallback } from 'react';
+import { useState, useEffect, useContext, useCallback, useRef } from 'react';
 import { AuthContext } from '../contexts/AuthContext';
 import { toast } from 'react-toastify';
 import { useNavigate, Link, useSearchParams } from 'react-router-dom';
-import { ShoppingBag, Calendar, Clock, MapPin, Users, Wallet } from 'lucide-react';
+import { ShoppingBag, Calendar, Clock, MapPin, Users, Wallet, MessageCircle } from 'lucide-react';
+import { waLink, BUSINESS_WHATSAPP, customerQuestion } from '../shared/whatsapp';
+import { getStatusText } from '../constants/orderStatus';
 import { listOrders, isAuthError, getPaymentSettings, confirmMercadoPago } from '../api/backend';
 import PayOptions from '../components/PayOptions';
 import { hasBankData } from '../shared/payments';
@@ -130,6 +132,40 @@ function Orders() {
     };
     fetchOrders();
   }, [user, authLoading, navigate]);
+
+  // En vivo: revisa cada 30 s (con la pestaña visible) y al volver a la app; avisa si cambió un estado o un pago.
+  const seen = useRef(null);
+  useEffect(() => {
+    if (!orders.length) return;
+    const prev = seen.current;
+    if (prev) {
+      for (const o of orders) {
+        const before = prev.get(o.id);
+        if (!before) continue;
+        if (before.status !== o.status) {
+          toast.info(`Tu pedido ${orderCode(o.id)} ahora está: ${getStatusText(o.status)}`, { autoClose: 8000 });
+        } else if ((o.amountPaid || 0) > before.paid) {
+          toast.success(`Registramos tu pago del pedido ${orderCode(o.id)}. ¡Gracias!`, { autoClose: 8000 });
+        }
+      }
+    }
+    seen.current = new Map(orders.map((o) => [o.id, { status: o.status, paid: o.amountPaid || 0 }]));
+  }, [orders]);
+
+  useEffect(() => {
+    if (authLoading || !user || user.role === 'admin') return;
+    const refresh = () => {
+      if (document.visibilityState === 'visible') listOrders().then((list) => setOrders(sortByCreatedAtDesc(list)), () => {});
+    };
+    const timer = setInterval(refresh, 30_000);
+    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('focus', refresh);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('focus', refresh);
+    };
+  }, [user, authLoading]);
 
   if (authLoading) {
     return (
@@ -266,6 +302,14 @@ function Orders() {
                 </div>
               )}
               <PaymentBox order={order} settings={paySettings} onPaid={reload} />
+              <a
+                href={waLink(BUSINESS_WHATSAPP, customerQuestion(order))}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-3 link text-sm inline-flex items-center gap-1 min-h-[2.75rem]"
+              >
+                <MessageCircle className="w-4 h-4" aria-hidden="true" /> ¿Dudas con este pedido? Escríbenos por WhatsApp
+              </a>
             </div>
           ))}
         </div>

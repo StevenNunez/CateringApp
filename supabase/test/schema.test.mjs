@@ -597,3 +597,15 @@ test('máximo de personas por horario: no ofrece el horario si el pedido no cabe
     await admin.query('update cost_settings set max_people_per_slot = 0');
   }
 });
+
+test('recordatorio del día anterior: cuenta los pedidos de mañana y solo lo corre el sistema', async () => {
+  const today = futureDate(120);
+  const tomorrow = futureDate(121);
+  const a = await placeOrder(ana, { date: tomorrow });
+  const b = await placeOrder(beto, { date: tomorrow, slot: '14:00' });
+  await admin.query(`update orders set status = 'Cancelled' where id = $1`, [b.id]);
+  const [{ n }] = (await admin.query('select public.send_day_before_reminders($1) as n', [today])).rows;
+  assert.equal(n, 1, 'solo el pedido no cancelado');
+  assert.ok(a.id);
+  await denied(rows(ana, 'select public.send_day_before_reminders($1)', [today]));
+});

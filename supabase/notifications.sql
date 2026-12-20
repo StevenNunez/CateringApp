@@ -119,3 +119,40 @@ do $$ begin
     $f$;
   end if;
 end $$;
+
+-- ---------------------------------------------------------------------------
+-- Recordatorio del día anterior (todos los días a las 10:00 de Chile):
+--   * al cliente: correo "Mañana llega tu pedido"
+--   * al admin: resumen de los servicios de mañana, con el recordatorio por
+--     WhatsApp listo para enviar con un toque.
+-- Cada aviso va una sola vez (notification_log), aunque la tarea corra de nuevo.
+-- ---------------------------------------------------------------------------
+create or replace function public.send_day_before_reminders(p_today date default null)
+returns int language plpgsql security definer set search_path = public as $$
+declare
+  v_day date := coalesce(p_today, (now() at time zone 'America/Santiago')::date) + 1;
+  v_count int := 0;
+  r record;
+begin
+  for r in
+    select id, event_date from public.orders
+    where event_date = v_day and status not in ('Cancelled', 'Delivered')
+  loop
+    perform public.notify_event('reminder', r.id::text || ':' || r.event_date::text);
+    v_count := v_count + 1;
+  end loop;
+  if v_count > 0 then
+    perform public.notify_event('admin_day', v_day::text);
+  end if;
+  return v_count;
+end $$;
+revoke all on function public.send_day_before_reminders(date) from public, anon, authenticated;
+
+-- Programa la tarea con pg_cron si está disponible (en Supabase: Database → Extensions).
+do $$ begin
+  if exists (select from pg_available_extensions where name = 'pg_cron') then
+    create extension if not exists pg_cron;
+    -- 13:00 UTC = 10:00 en Chile en horario de verano (09:00 en invierno).
+    perform cron.schedule('recordatorio-dia-anterior', '0 13 * * *', 'select public.send_day_before_reminders()');
+  end if;
+end $$;

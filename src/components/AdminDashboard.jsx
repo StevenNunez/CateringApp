@@ -3,7 +3,8 @@ import { useState, useEffect, useContext } from 'react';
 import { AuthContext } from '../contexts/AuthContext';
 import { toast } from 'react-toastify';
 import { useNavigate, Link } from 'react-router-dom';
-import { Calendar as CalendarIcon, ShoppingCart, X, Check, Trash2, ImagePlus } from 'lucide-react';
+import { Calendar as CalendarIcon, ShoppingCart, X, Check, Trash2, ImagePlus, MessageCircle } from 'lucide-react';
+import { waLink, statusMessage, paymentMessage } from '../shared/whatsapp';
 import Calendar from 'react-calendar';
 import 'react-calendar/dist/Calendar.css';
 import {
@@ -54,7 +55,19 @@ function PaymentControls({ order, onSave }) {
   };
   return (
     <div className="rounded-lg border border-line bg-background/60 p-3 text-sm space-y-2" aria-label={`Pagos del pedido ${orderCode(order.id)}`}>
-      <p className="font-semibold">{p.label}</p>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="font-semibold">{p.label}</p>
+        {p.paid > 0 && waLink(order.contactPhone) && (
+          <a
+            href={waLink(order.contactPhone, paymentMessage(order, window.location.origin))}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="link text-sm inline-flex items-center gap-1"
+          >
+            <MessageCircle className="w-4 h-4" aria-hidden="true" /> Enviar comprobante por WhatsApp
+          </a>
+        )}
+      </div>
       {order.transferReportedAt && (
         <p className="text-info font-semibold" role="status">
           El cliente avisó una transferencia el {new Date(order.transferReportedAt).toLocaleString('es-CL')}. Revisa tu cuenta y registra el pago.
@@ -105,6 +118,26 @@ function PaymentControls({ order, onSave }) {
         </button>
       </div>
     </div>
+  );
+}
+
+/** Abre WhatsApp con el aviso del estado actual ya escrito; el admin solo toca enviar. */
+function WhatsAppNotify({ order }) {
+  const href = waLink(order.contactPhone, statusMessage(order, window.location.origin));
+  if (!href) {
+    return <p className="text-sm text-muted self-center">Sin teléfono para avisar por WhatsApp.</p>;
+  }
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="btn bg-success text-white hover:bg-success/90"
+      aria-label={`Avisar por WhatsApp: ${getStatusText(order.status)} (pedido ${orderCode(order.id)})`}
+    >
+      <MessageCircle className="w-4 h-4" aria-hidden="true" />
+      Avisar por WhatsApp: {getStatusText(order.status)}
+    </a>
   );
 }
 
@@ -730,8 +763,11 @@ function AdminDashboard() {
                       <dt className="text-muted">Total</dt>
                       <dd className="price">{formatPrice(order.total)}</dd>
                     </dl>
-                    <div className="md:hidden">
-                      <StatusSelect order={order} statuses={statuses} onChange={handleUpdateStatus} />
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <div className="md:hidden sm:flex-1">
+                        <StatusSelect order={order} statuses={statuses} onChange={handleUpdateStatus} />
+                      </div>
+                      <WhatsAppNotify order={order} />
                     </div>
                     {order.menuName ? (
                       <div>
