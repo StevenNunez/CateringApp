@@ -34,6 +34,7 @@ import ServingLine from './ServingLine';
 import { canCustomersPay } from '../shared/payments';
 import { usesStock, TABLEWARE, RENTAL } from '../shared/catalog';
 import StaffAdmin from './StaffAdmin';
+import SetupChecklist from './SetupChecklist';
 
 const TABLEWARE_OR_RENTAL = [TABLEWARE, RENTAL];
 import MenuItemsList from './MenuItemsList';
@@ -428,8 +429,11 @@ function AdminDashboard() {
         </div>
       )}
 
+      {!loading && <SetupChecklist products={products} paySettings={paySettings} activeTab={activeTab} onGo={setActiveTab} />}
+
       <nav
-        className="-mx-4 px-4 mb-8 print:hidden overflow-x-auto scrollbar-none sm:overflow-visible"
+        id="admin-tabs"
+        className="-mx-4 px-4 mb-8 scroll-mt-20 print:hidden overflow-x-auto scrollbar-none sm:overflow-visible"
         aria-label="Secciones del panel"
       >
         <div className="flex gap-2 w-max sm:w-auto sm:flex-wrap sm:justify-center">

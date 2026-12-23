@@ -166,6 +166,12 @@ await run('Escritorio', { viewport: { width: 1366, height: 850 } }, [
     await login(p, 'admin-demo@cateringapp.test');
     await p.waitForURL(/\/admin$/);
     await p.getByLabel('1 pendientes').waitFor();
+    // Lista "deja tu app lista para operar": lo que falta, con botón a la sección.
+    const setup = p.getByLabel('Deja tu app lista para operar');
+    await setup.getByText('Tu equipo de trabajo').waitFor();
+    await setup.getByRole('button', { name: 'Ir a Personal' }).click();
+    if ((await p.getByRole('button', { name: 'Ver personal' }).getAttribute('aria-pressed')) !== 'true')
+      throw new Error('"Ir a Personal" no abrió la sección Personal');
     await p.getByRole('button', { name: /Ver pedidos/ }).click();
     await p.locator('select[aria-label^="Actualizar estado del pedido"]').first().selectOption('Confirmed');
     await p.getByText('Estado actualizado a Confirmado').first().waitFor();
