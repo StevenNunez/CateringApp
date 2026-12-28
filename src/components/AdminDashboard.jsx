@@ -15,6 +15,8 @@ import {
   deleteProduct,
   updateOrderStatus,
   updateOrderPayment,
+  cancelOrder,
+  markRefunded,
   uploadProductImage,
   getPaymentSettings,
   isAuthError,
@@ -35,6 +37,9 @@ import { canCustomersPay } from '../shared/payments';
 import { usesStock, TABLEWARE, RENTAL } from '../shared/catalog';
 import StaffAdmin from './StaffAdmin';
 import SetupChecklist from './SetupChecklist';
+import CancellationPolicyAdmin from './CancellationPolicyAdmin';
+import CancelOrderDialog from './CancelOrderDialog';
+import { useCancellationPolicy } from './CancellationPolicy';
 
 const TABLEWARE_OR_RENTAL = [TABLEWARE, RENTAL];
 import MenuItemsList from './MenuItemsList';
@@ -122,6 +127,63 @@ function PaymentControls({ order, onSave }) {
   );
 }
 
+/** Pedido cancelado con pagos: cuánto se devuelve y anotar que ya se devolvió. */
+function RefundControls({ order, onRefunded }) {
+  const [amount, setAmount] = useState(String(order.refundAmount || 0));
+  const [saving, setSaving] = useState(false);
+  const paid = order.amountPaid || 0;
+  const kept = paid - (order.refundAmount || 0);
+  const value = Math.round(Number(amount));
+  const invalid = !(String(amount).trim() !== '' && value >= 0 && value <= paid);
+  return (
+    <div className="rounded-lg border border-line bg-background/60 p-3 text-sm space-y-2" aria-label={`Devolución del pedido ${orderCode(order.id)}`}>
+      <p className="font-semibold">
+        {order.cancelledBy === 'business' ? 'Cancelado por nosotros' : order.cancelledBy === 'customer' ? 'Cancelado por el cliente' : 'Cancelado'}
+        {order.cancelledAt && ` el ${new Date(order.cancelledAt).toLocaleDateString('es-CL')}`}
+      </p>
+      <p className="text-muted">
+        Pagó {formatPrice(paid)} · devolución {formatPrice(order.refundAmount || 0)} · te quedas con {formatPrice(kept)}
+      </p>
+      {order.refundedAt ? (
+        <p className="text-success font-semibold" role="status">
+          Devolución hecha el {new Date(order.refundedAt).toLocaleDateString('es-CL')}.
+        </p>
+      ) : order.refundAmount > 0 || order.cancelledBy == null ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="sr-only" htmlFor={`refund-${order.id}`}>Monto devuelto</label>
+          <input
+            id={`refund-${order.id}`}
+            type="number"
+            min="0"
+            max={paid}
+            inputMode="numeric"
+            value={amount}
+            onChange={(e) => setAmount(e.target.value)}
+            aria-invalid={invalid}
+            className="input w-32 min-h-[2.25rem] py-1"
+          />
+          <button
+            disabled={saving || invalid}
+            onClick={async () => {
+              setSaving(true);
+              try {
+                await onRefunded(order.id, value);
+              } finally {
+                setSaving(false);
+              }
+            }}
+            className="btn-primary btn-sm"
+          >
+            Marcar devolución hecha
+          </button>
+        </div>
+      ) : (
+        <p className="text-muted">Según tu política, este pedido no tiene devolución.</p>
+      )}
+    </div>
+  );
+}
+
 /** Abre WhatsApp con el aviso del estado actual ya escrito; el admin solo toca enviar. */
 function WhatsAppNotify({ order }) {
   const href = waLink(order.contactPhone, statusMessage(order, window.location.origin));
@@ -167,6 +229,8 @@ function AdminDashboard() {
   const [orders, setOrders] = useState([]);
   const [activeTab, setActiveTab] = useState('agenda');
   const [paySettings, setPaySettings] = useState(null);
+  const [cancelling, setCancelling] = useState(null);
+  const cancelPolicy = useCancellationPolicy();
 
   useEffect(() => {
     getPaymentSettings().then(setPaySettings, () => setPaySettings(null));
@@ -320,12 +384,9 @@ function AdminDashboard() {
   };
 
   const handleUpdateStatus = async (orderId, newStatus) => {
-    if (
-      newStatus === 'Cancelled' &&
-      !window.confirm(
-        'Al cancelar se libera el horario y vuelve el stock de los extras. Un pedido cancelado no se puede reabrir. ¿Cancelar el pedido?'
-      )
-    ) {
+    if (newStatus === 'Cancelled') {
+      // Se confirma en CancelOrderDialog: quién cancela y cuánto se devuelve.
+      setCancelling(orders.find((o) => o.id === orderId) || null);
       return;
     }
     try {
@@ -343,6 +404,30 @@ function AdminDashboard() {
     } catch (error) {
       console.error('Error updating status:', error);
       toast.error('Error al actualizar el estado: ' + error.message);
+    }
+  };
+
+  const handleCancel = async ({ cancelledBy, refundAmount }) => {
+    try {
+      const updated = await cancelOrder(cancelling.id, { cancelledBy, refundAmount });
+      setOrders((prev) => prev.map((o) => (o.id === updated.id ? { ...o, ...updated } : o)));
+      setCancelling(null);
+      // El stock de los extras volvió: recarga los productos para mostrarlo.
+      listProducts().then(setProducts).catch(() => {});
+      toast.success(refundAmount > 0 ? `Pedido cancelado. Devuelve ${formatPrice(refundAmount)} al cliente.` : 'Pedido cancelado');
+    } catch (error) {
+      console.error('Error cancelling order:', error);
+      toast.error('No se pudo cancelar el pedido: ' + error.message);
+    }
+  };
+
+  const handleRefunded = async (orderId, amount) => {
+    try {
+      const updated = await markRefunded(orderId, amount);
+      setOrders((prev) => prev.map((o) => (o.id === updated.id ? { ...o, ...updated } : o)));
+      toast.success(`Devolución de ${formatPrice(amount)} anotada`);
+    } catch (error) {
+      toast.error('No se pudo anotar la devolución: ' + error.message);
     }
   };
 
@@ -807,7 +892,11 @@ function AdminDashboard() {
                         </ul>
                       </div>
                     )}
-                    <PaymentControls order={order} onSave={handleSavePayment} />
+                    {order.status === 'Cancelled' && order.amountPaid > 0 ? (
+                      <RefundControls order={order} onRefunded={handleRefunded} />
+                    ) : (
+                      <PaymentControls order={order} onSave={handleSavePayment} />
+                    )}
                   </article>
                 ))}
               </div>
@@ -818,7 +907,12 @@ function AdminDashboard() {
 
       {activeTab === 'menus' && <MenusAdmin products={products} />}
 
-      {activeTab === 'payments' && <PaymentSettingsAdmin onSaved={setPaySettings} />}
+      {activeTab === 'payments' && (
+        <>
+          <PaymentSettingsAdmin onSaved={setPaySettings} />
+          <CancellationPolicyAdmin />
+        </>
+      )}
 
       {activeTab === 'agenda' && (
         <AgendaAdmin
@@ -836,6 +930,10 @@ function AdminDashboard() {
       {activeTab === 'finance' && <FinanceAdmin orders={orders} onGoToCosts={() => setActiveTab('costs')} />}
 
       {activeTab === 'costs' && <CostsAdmin products={products} />}
+
+      {cancelling && cancelPolicy && (
+        <CancelOrderDialog order={cancelling} policy={cancelPolicy} onClose={() => setCancelling(null)} onConfirm={handleCancel} />
+      )}
 
       {showDeleteConfirm && (
         <div className="fixed inset-0 bg-foreground/50 flex items-center justify-center z-50 p-4" role="dialog" aria-modal="true">

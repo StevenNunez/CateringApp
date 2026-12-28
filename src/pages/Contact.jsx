@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
-import { Mail, Phone, Clock, UtensilsCrossed } from 'lucide-react';
+import { Mail, Phone, Clock, UtensilsCrossed, CalendarX } from 'lucide-react';
+import CancellationPolicy from '../components/CancellationPolicy';
 import { CONTACT_EMAIL, CONTACT_PHONE, CONTACT_PHONE_HREF } from '../constants/contact';
 
 function Contact() {
@@ -38,6 +39,12 @@ function Contact() {
           anticipación.
         </p>
       </div>
+      <section id="cancelaciones" className="max-w-2xl mx-auto mt-6 card p-5 scroll-mt-24" aria-labelledby="cancelaciones-title">
+        <h2 id="cancelaciones-title" className="title-card text-lg flex items-center gap-2 mb-3">
+          <CalendarX className="w-5 h-5 text-primary-ink" aria-hidden="true" /> Política de cancelación
+        </h2>
+        <CancellationPolicy />
+      </section>
       <div className="text-center mt-10">
         <Link
           to="/products"

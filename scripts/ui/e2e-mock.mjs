@@ -136,6 +136,8 @@ await run('Escritorio', { viewport: { width: 1366, height: 850 } }, [
     await p.getByText('Escribe un teléfono válido, ej: +56 9 1234 5678.').waitFor();
     await p.fill('#contactPhone', '+56 9 8765 4321');
     await p.fill('#notes', 'Una persona celíaca. Recibe Marta en conserjería.');
+    await p.getByText('Al confirmar aceptas nuestra').click();
+    await p.getByText('Si cancelas con 7 días o más de anticipación, te devolvemos todo lo pagado.').waitFor();
     await p.getByRole('button', { name: 'Confirmar pedido' }).click();
     await p.waitForURL(/\/orders$/);
     const card = p.locator('[aria-label^="Pedido #"]').first();
@@ -216,9 +218,64 @@ await run('Escritorio', { viewport: { width: 1366, height: 850 } }, [
     await p.goto(`${B}/orders`);
     await p.locator('[aria-label="Estado: Confirmado"]').first().waitFor();
     await p.getByText('Pagado', { exact: true }).first().waitFor();
+    // Cancelar: el evento es en 7 días, así que hoy se devuelve todo.
+    const card = p.locator('[aria-label^="Pedido #"]').first();
+    await card.getByText('¿Necesitas cancelar?').click();
+    await card.getByText(`Si cancelas hoy te devolvemos todo lo pagado: ${money(TOTAL)}.`).waitFor();
+    const cancelHref = decodeURIComponent(await card.getByRole('link', { name: 'Pedir cancelación por WhatsApp' }).getAttribute('href'));
+    if (!cancelHref.startsWith('https://wa.me/56930938222?text=') || !/quiero cancelar mi pedido #/.test(cancelHref))
+      throw new Error(`link de cancelación inesperado: ${cancelHref}`);
     await p.goto(`${B}/products`);
     await p.getByRole('button', { name: 'Coffee break', exact: true }).click();
     await p.locator('[aria-label="Menú Coffee de prueba"]').waitFor();
+  }],
+  ['el admin cambia la política de cancelación y ve cómo la leerán sus clientes', async (p) => {
+    await p.getByRole('button', { name: 'Cerrar sesión' }).first().click();
+    await p.waitForURL(`${B}/`);
+    await p.goto(`${B}/login`);
+    await login(p, 'admin-demo@cateringapp.test');
+    await p.waitForURL(/\/admin$/);
+    await p.getByRole('button', { name: 'Ver datos de pago' }).click();
+    const form = p.locator('form[aria-label="Política de cancelación"]');
+    await form.getByLabel('Devolver una parte desde').fill('12');
+    await form.getByText('No puede ser mayor que los días para devolver todo.').waitFor();
+    await form.getByLabel('Devolver todo si cancela con').fill('10');
+    await form.getByLabel('Devolver una parte desde').fill('3');
+    await form.getByLabel('Parte a devolver').fill('40');
+    await form.getByText('Entre 3 y 9 días antes, te devolvemos el 40% de lo pagado.').waitFor();
+    await form.getByRole('button', { name: 'Guardar política' }).click();
+    await p.getByText('Política de cancelación guardada').first().waitFor();
+  }],
+  ['el admin cancela un pedido pagado: la devolución sale de la política y la anota', async (p) => {
+    await p.getByRole('button', { name: /Ver pedidos/ }).click();
+    await p.locator('select[aria-label^="Actualizar estado del pedido"]').first().selectOption('Cancelled');
+    const dialog = p.getByRole('dialog', { name: /Cancelar el pedido/ });
+    await dialog.getByText('según tu política devuelves el 40%').waitFor();
+    const amount = dialog.getByLabel('A devolver');
+    if ((await amount.inputValue()) !== String(Math.round(TOTAL * 0.4))) throw new Error('no propuso el 40% de lo pagado');
+    await dialog.getByLabel('Nosotros (se devuelve todo lo pagado)').check();
+    if ((await amount.inputValue()) !== String(TOTAL)) throw new Error('si cancelamos nosotros, no propuso devolver todo');
+    await dialog.getByLabel('El cliente').check();
+    await dialog.getByRole('button', { name: 'Cancelar pedido' }).click();
+    await p.getByText(`Pedido cancelado. Devuelve ${money(Math.round(TOTAL * 0.4))} al cliente.`).first().waitFor();
+    const box = p.getByLabel(/^Devolución del pedido/).first();
+    await box.getByText('Cancelado por el cliente').waitFor();
+    await box.getByText(`te quedas con ${money(TOTAL - Math.round(TOTAL * 0.4))}`).waitFor();
+    const href = decodeURIComponent(await p.getByRole('link', { name: /Avisar por WhatsApp: Cancelado/ }).first().getAttribute('href'));
+    if (!href.includes(`Te devolveremos ${money(Math.round(TOTAL * 0.4))} de los ${money(TOTAL)} pagados`)) throw new Error(`aviso de cancelación inesperado: ${href}`);
+    await box.getByRole('button', { name: 'Marcar devolución hecha' }).click();
+    await box.getByText(/Devolución hecha el/).waitFor();
+  }],
+  ['el cliente ve su devolución y la política nueva en Contacto', async (p) => {
+    await p.getByRole('button', { name: 'Cerrar sesión' }).first().click();
+    await p.waitForURL(`${B}/`);
+    await p.goto(`${B}/login`);
+    await login(p, 'demo@cateringapp.test');
+    await p.waitForURL(`${B}/`);
+    await p.goto(`${B}/orders`);
+    await p.getByText(`Te devolvimos ${money(Math.round(TOTAL * 0.4))}.`).first().waitFor();
+    await p.goto(`${B}/contact`);
+    await p.getByText('Si cancelas con 10 días o más de anticipación, te devolvemos todo lo pagado.').waitFor();
   }],
 ]);
 

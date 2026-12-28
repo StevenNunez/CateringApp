@@ -65,6 +65,16 @@ function footer(siteUrl) {
   return site ? `\n\nVer tu pedido: ${site}/orders` : '';
 }
 
+/** Devolución de un pedido cancelado (refundAmount lo anota el admin al cancelar). */
+function cancelRefundLine(order) {
+  const paid = Number(order.amountPaid) || 0;
+  const refund = Number(order.refundAmount) || 0;
+  if (paid <= 0) return '';
+  if (refund <= 0) return ` Según nuestra política de cancelación, lo pagado (${clp(paid)}) no tiene devolución.`;
+  if (order.refundedAt) return ` Ya te devolvimos ${clp(refund)}.`;
+  return ` Te devolveremos ${clp(refund)}${refund < paid ? ` de los ${clp(paid)} pagados, según nuestra política de cancelación` : ''}. Si pagaste por transferencia, respóndenos con tus datos: banco, tipo y número de cuenta, nombre y RUT.`;
+}
+
 /** Mensaje para avisar el estado actual del pedido. */
 export function statusMessage(order, siteUrl) {
   const c = code(order.id);
@@ -74,7 +84,7 @@ export function statusMessage(order, siteUrl) {
     InProgress: `${hello(order)}\nEstamos preparando tu pedido ${c} para el ${when(order)} 👩‍🍳`,
     Shipped: `${hello(order)}\nTu pedido ${c} va en camino 🚚${order.deliveryTime ? ` Llegamos cerca de las ${order.deliveryTime}` : ''}${order.address ? ` a ${order.address}` : ''}.`,
     Delivered: `${hello(order)}\n¡Tu pedido ${c} fue entregado! Gracias por preferirnos 🙌 Si quieres, cuéntanos qué tal estuvo.`,
-    Cancelled: `${hello(order)}\nTu pedido ${c} del ${when(order)} fue cancelado. Si tienes dudas, respóndenos por aquí.`,
+    Cancelled: `${hello(order)}\nTu pedido ${c} del ${when(order)} fue cancelado.${cancelRefundLine(order)} Si tienes dudas, respóndenos por aquí.`,
   };
   const text = lines[order.status] || lines.Pending;
   return order.status === 'Delivered' || order.status === 'Cancelled' ? text : text + footer(siteUrl);
@@ -98,4 +108,9 @@ export function reminderMessage(order, siteUrl) {
 /** Mensaje del cliente al negocio, con el código del pedido. */
 export function customerQuestion(order) {
   return order ? `Hola, tengo una consulta sobre mi pedido ${code(order.id)} del ${when(order)}.` : 'Hola, quiero cotizar un catering.';
+}
+
+/** El cliente pide cancelar su pedido. */
+export function cancelRequestMessage(order) {
+  return `Hola, quiero cancelar mi pedido ${code(order.id)} del ${when(order)}.`;
 }

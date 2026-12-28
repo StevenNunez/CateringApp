@@ -96,6 +96,10 @@ Los correos de la cuenta los envía Supabase Auth con el SMTP configurado en el 
 - **App:** *Mis pedidos* se actualiza sola cada 30 segundos y al volver a la pestaña, y avisa si cambió el estado o se registró un pago. Hay un botón flotante para que el cliente escriba por WhatsApp.
 - **Correo:** además de los avisos de arriba, todos los días a las 10:00 de Chile (`pg_cron`) sale el recordatorio "Mañana llega tu pedido" a cada cliente, y al admin un resumen de los servicios de mañana con los enlaces de WhatsApp listos.
 
+## Política de cancelación
+
+El admin la define en Panel → Pagos: con cuántos días de anticipación se devuelve todo, desde cuántos días una parte y qué porcentaje (parte en 7 días / 3 días / 50%). Si cancela el negocio, siempre se devuelve todo. El cliente la ve antes de confirmar, en Contacto y en Mis pedidos, donde también ve cuánto le devolverían si cancela hoy y puede pedir la cancelación por WhatsApp. Al cancelar, el admin indica quién cancela y el panel propone la devolución; después marca "devolución hecha". Finanzas suma lo retenido de los cancelados y avisa las devoluciones pendientes. Reglas en `src/shared/cancellation.js`; columnas `cancel_*` de `payment_settings` y `cancelled_at`, `cancelled_by`, `refund_amount`, `refunded_at` de `orders`.
+
 ## Pagos
 
 Mercado Pago (Checkout Pro, Edge Function `payments`) y transferencia bancaria con los datos que el admin carga en **Panel → Pagos**. La configuración está en `docs/SUPABASE.md`, paso 6.

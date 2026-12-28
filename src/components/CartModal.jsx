@@ -3,6 +3,7 @@ import { AuthContext } from '../contexts/AuthContext';
 import { Link, useNavigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import { ShoppingCart, Minus, Plus, X, Calendar, Clock, MapPin, Users, ChevronDown, Trash2, ConciergeBell, UtensilsCrossed, CupSoda, Check, Info, Phone, MessageSquare } from 'lucide-react';
+import CancellationPolicy from './CancellationPolicy';
 import { listMenus, listProducts, getAvailableTimes, placeOrder, placeCustomOrder, isAuthError } from '../api/backend';
 import { formatPrice, parseLocalDate, toLocalDateString } from '../utils/format';
 import { readCart, writeCart, clearCart } from '../utils/cart';
@@ -842,6 +843,7 @@ function CartModal({ isOpen, onClose }) {
               >
                 {submitting ? 'Enviando pedido…' : 'Confirmar pedido'}
               </button>
+              <CancellationPolicy compact />
             </div>
           </>
         )}

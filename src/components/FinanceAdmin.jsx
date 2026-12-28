@@ -61,6 +61,7 @@ export default function FinanceAdmin({ orders, onGoToCosts }) {
     ['Garzones', -f.waitersCost, data.waiterCost ? `${formatPrice(data.waiterCost)} c/u` : 'Configura cuánto les pagas'],
     ['Otros gastos', -f.otherCost, `${f.expenses.length} registrados`],
     ...(f.lossCharges ? [['Cobros por pérdidas', f.lossCharges, 'vajilla o manteles que no volvieron']] : []),
+    ...(f.cancellationsKept ? [['Retenido por cancelaciones', f.cancellationsKept, 'lo pagado que no se devuelve']] : []),
   ];
 
   return (
@@ -91,6 +92,13 @@ export default function FinanceAdmin({ orders, onGoToCosts }) {
         ))}
       </div>
 
+      {f.refundsPending > 0 && (
+        <p className="notice-warning text-sm" role="status">
+          Tienes devoluciones pendientes por {formatPrice(f.refundsPending)} de pedidos cancelados. Cuando las hagas, márcalas
+          en Pedidos.
+        </p>
+      )}
+
       {(f.missingRecipes.length > 0 || !data.waiterCost) && (
         <div className="rounded-lg border border-warning/30 bg-warning-soft p-3 text-warning text-sm space-y-1" role="alert">
           <p className="font-semibold flex items-center gap-2"><AlertTriangle className="w-4 h-4" /> Para que el cálculo sea exacto:</p>
@@ -104,7 +112,7 @@ export default function FinanceAdmin({ orders, onGoToCosts }) {
 
       <section className="card p-6" aria-labelledby="per-order">
         <h2 id="per-order" className="title-card mb-1">Ganancia por pedido</h2>
-        <p className="text-xs text-muted mb-3">Costos estimados con los precios actuales de tus ingredientes. Los pedidos cancelados no cuentan.</p>
+        <p className="text-xs text-muted mb-3">Costos estimados con los precios actuales de tus ingredientes. Los pedidos cancelados no cuentan (lo que retienes de ellos va arriba).</p>
         {f.rows.length === 0 ? (
           <p className="text-sm italic">No hay pedidos en estas fechas.</p>
         ) : (

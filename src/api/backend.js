@@ -4,6 +4,7 @@
  * por src/mock/backend.js). Las reglas de acceso viven en supabase/schema.sql.
  */
 import { supabase } from './supabaseClient.js';
+import { normalizePolicy, DEFAULT_CANCELLATION } from '../shared/cancellation.js';
 
 export class ApiError extends Error {
   constructor(message, code) {
@@ -122,6 +123,10 @@ const toOrder = (r) => ({
   pickupStatus: r.pickup_status || null,
   pickupNotes: r.pickup_notes || '',
   lossCharge: r.loss_charge || 0,
+  cancelledAt: r.cancelled_at || null,
+  cancelledBy: r.cancelled_by || null,
+  refundAmount: r.refund_amount || 0,
+  refundedAt: r.refunded_at || null,
   status: r.status,
   createdAt: r.created_at,
   updatedAt: r.updated_at,
@@ -234,6 +239,39 @@ export async function updateOrderStatus(id, status) {
   unwrap(await supabase.from('orders').update({ status }).eq('id', id));
 }
 
+/**
+ * Admin: cancela el pedido anotando quién canceló ('customer' | 'business') y
+ * cuánto se devuelve de lo pagado. Libera el horario y el stock (trigger).
+ */
+export async function cancelOrder(id, { cancelledBy, refundAmount }) {
+  return toOrder(
+    unwrapCheck(
+      await supabase
+        .from('orders')
+        .update({ status: 'Cancelled', cancelled_by: cancelledBy, refund_amount: Math.round(refundAmount) || 0 })
+        .eq('id', id)
+        .select()
+        .single(),
+      'La devolución no puede ser mayor que lo pagado'
+    )
+  );
+}
+
+/** Admin: anota que ya hizo la devolución (y el monto devuelto). */
+export async function markRefunded(id, refundAmount) {
+  return toOrder(
+    unwrapCheck(
+      await supabase
+        .from('orders')
+        .update({ refund_amount: Math.round(refundAmount) || 0, refunded_at: new Date().toISOString() })
+        .eq('id', id)
+        .select()
+        .single(),
+      'La devolución no puede ser mayor que lo pagado'
+    )
+  );
+}
+
 /** Admin: registra cuánto lleva pagado el cliente (en pesos, entre 0 y el total). */
 export async function updateOrderPayment(id, amountPaid) {
   unwrap(await supabase.from('orders').update({ amount_paid: amountPaid }).eq('id', id).select('id').single());
@@ -296,6 +334,26 @@ export async function savePaymentSettings(s) {
       .single()
   );
   return toPaymentSettings(row);
+}
+
+/** Política de cancelación { fullDays, partialDays, partialPercent }. Pública. */
+export async function getCancellationPolicy() {
+  return normalizePolicy(unwrap(await supabase.rpc('get_cancellation_policy')) || DEFAULT_CANCELLATION);
+}
+
+/** Admin: guarda la política de cancelación. */
+export async function saveCancellationPolicy(p) {
+  const n = normalizePolicy(p);
+  const row = unwrapCheck(
+    await supabase
+      .from('payment_settings')
+      .update({ cancel_full_days: n.fullDays, cancel_partial_days: n.partialDays, cancel_partial_percent: n.partialPercent })
+      .eq('id', true)
+      .select('cancel_full_days, cancel_partial_days, cancel_partial_percent')
+      .single(),
+    'Revisa la política: días de 0 a 60 y porcentaje de 0 a 100'
+  );
+  return { fullDays: row.cancel_full_days, partialDays: row.cancel_partial_days, partialPercent: row.cancel_partial_percent };
 }
 
 /** Llama a la Edge Function "payments" y devuelve su respuesta o un ApiError. */

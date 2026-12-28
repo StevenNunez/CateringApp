@@ -130,6 +130,9 @@
   .notice-success {
     @apply rounded-lg border border-success/25 bg-success-soft text-success p-3;
   }
+  .notice-info {
+    @apply rounded-lg border border-info/25 bg-info-soft text-info p-3;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -167,7 +167,11 @@ export function finances({ orders, ingredients, recipes, waiterCost = 0, expense
   const otherCost = periodExpenses.reduce((s, e) => s + e.amount, 0);
   // Lo que se cobra por vajilla o manteles que no volvieron (no es parte del total del pedido).
   const lossCharges = sum((r) => r.order.lossCharge || 0);
-  const profit = revenue + lossCharges - ingredientCost - waitersCost - otherCost;
+  // Pedidos cancelados: lo pagado que no se devuelve (política de cancelación).
+  const cancelled = orders.filter((o) => o.status === 'Cancelled' && inRange(o.eventDate, from, to) && (o.amountPaid || 0) > 0);
+  const cancellationsKept = cancelled.reduce((s, o) => s + Math.max(0, (o.amountPaid || 0) - (o.refundAmount || 0)), 0);
+  const refundsPending = cancelled.filter((o) => !o.refundedAt && (o.refundAmount || 0) > 0).reduce((s, o) => s + o.refundAmount, 0);
+  const profit = revenue + lossCharges + cancellationsKept - ingredientCost - waitersCost - otherCost;
 
   return {
     rows,
@@ -178,6 +182,8 @@ export function finances({ orders, ingredients, recipes, waiterCost = 0, expense
     waitersCost,
     otherCost,
     lossCharges,
+    cancellationsKept,
+    refundsPending,
     profit,
     margin: revenue ? profit / revenue : 0,
     missingRecipes: [...new Set(rows.flatMap((r) => r.cost.withoutRecipe))].sort((a, b) => a.localeCompare(b, 'es')),

@@ -609,3 +609,33 @@ test('recordatorio del día anterior: cuenta los pedidos de mañana y solo lo co
   assert.ok(a.id);
   await denied(rows(ana, 'select public.send_day_before_reminders($1)', [today]));
 });
+
+test('política de cancelación: la ve cualquiera, solo el admin la cambia y se valida', async () => {
+  assert.deepEqual((await rows(null, 'select get_cancellation_policy() as p'))[0].p, { fullDays: 7, partialDays: 3, partialPercent: 50 });
+  assert.equal((await rows(ana, 'update payment_settings set cancel_full_days = 1 where id returning id')).length, 0);
+  await assert.rejects(rows(jefa, 'update payment_settings set cancel_partial_days = 9 where id'), /violates check/);
+  await assert.rejects(rows(jefa, 'update payment_settings set cancel_partial_percent = 101 where id'), /violates check/);
+  await rows(jefa, 'update payment_settings set cancel_full_days = 10, cancel_partial_days = 5, cancel_partial_percent = 30 where id');
+  try {
+    assert.deepEqual((await rows(ana, 'select get_cancellation_policy() as p'))[0].p, { fullDays: 10, partialDays: 5, partialPercent: 30 });
+  } finally {
+    await rows(jefa, 'update payment_settings set cancel_full_days = 7, cancel_partial_days = 3, cancel_partial_percent = 50 where id');
+  }
+});
+
+test('cancelar guarda la fecha; quién canceló y la devolución los anota el admin, sin pasar lo pagado', async () => {
+  const o = await placeOrder(ana, { date: futureDate(97) });
+  await rows(jefa, 'update orders set amount_paid = 10000 where id = $1', [o.id]);
+  assert.equal((await rows(jefa, 'select cancelled_at from orders where id = $1', [o.id]))[0].cancelled_at, null);
+  await rows(jefa, `update orders set status = 'Cancelled', cancelled_by = 'customer', refund_amount = 5000 where id = $1`, [o.id]);
+  const [c] = await rows(ana, 'select cancelled_at, cancelled_by, refund_amount, refunded_at from orders where id = $1', [o.id]);
+  assert.ok(c.cancelled_at);
+  assert.equal(c.cancelled_by, 'customer');
+  assert.equal(c.refund_amount, 5000);
+  // El cliente no puede anotarse una devolución.
+  assert.equal((await rows(ana, 'update orders set refund_amount = 10000 where id = $1 returning id', [o.id])).length, 0);
+  await assert.rejects(rows(jefa, 'update orders set refund_amount = 10001 where id = $1', [o.id]), /violates check/);
+  await assert.rejects(rows(jefa, `update orders set cancelled_by = 'otro' where id = $1`, [o.id]), /violates check/);
+  await rows(jefa, 'update orders set refunded_at = now() where id = $1', [o.id]);
+  assert.ok((await rows(ana, 'select refunded_at from orders where id = $1', [o.id]))[0].refunded_at);
+});

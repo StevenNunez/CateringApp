@@ -7,6 +7,7 @@ import { DELIVERY_SLOTS, MAX_ORDERS_PER_SLOT, MIN_LEAD_MINUTES } from '../shared
 import { nowInBusinessTz, slotToMinutes, isValidDateString } from '../shared/rules';
 import demoCosts from './costs.json';
 import { SERVICE, TABLEWARE, usesStock, isFood } from '../shared/catalog';
+import { normalizePolicy, DEFAULT_CANCELLATION } from '../shared/cancellation';
 import { menuPricePerPerson, dueNow, amountDue, SERVICE_TYPES, CUSTOM_MIN_PEOPLE } from '../shared/pricing';
 
 export class ApiError extends Error {
@@ -307,7 +308,34 @@ export async function updateOrderStatus(id, status) {
       if (p && usesStock({ ...p, category: e.category || p.category })) p.stock += e.quantity;
     });
   }
-  Object.assign(o, touch({ status }));
+  Object.assign(o, touch({ status, ...(status === 'Cancelled' ? { cancelledAt: new Date().toISOString() } : {}) }));
+  save();
+  return clone(o);
+}
+const checkRefund = (o, refund) => {
+  if (!Number.isInteger(refund) || refund < 0 || refund > (o.amountPaid || 0))
+    throw new ApiError('La devolución no puede ser mayor que lo pagado', '23514');
+};
+export async function cancelOrder(id, { cancelledBy, refundAmount }) {
+  requireAdmin();
+  const o = db().orders.find((x) => x.id === id);
+  if (!o) throw new ApiError('Pedido no encontrado');
+  const refund = Math.round(refundAmount) || 0;
+  checkRefund(o, refund);
+  if (!['customer', 'business'].includes(cancelledBy)) throw new ApiError('Indica quién cancela', '23514');
+  await updateOrderStatus(id, 'Cancelled');
+  Object.assign(o, touch({ cancelledBy, refundAmount: refund }));
+  save();
+  return clone(o);
+}
+export async function markRefunded(id, refundAmount) {
+  await delay();
+  requireAdmin();
+  const o = db().orders.find((x) => x.id === id);
+  if (!o) throw new ApiError('Pedido no encontrado');
+  const refund = Math.round(refundAmount) || 0;
+  checkRefund(o, refund);
+  Object.assign(o, touch({ refundAmount: refund, refundedAt: new Date().toISOString() }));
   save();
   return clone(o);
 }
@@ -317,6 +345,7 @@ export async function updateOrderPayment(id, amountPaid) {
   const o = db().orders.find((x) => x.id === id);
   if (!o) throw new ApiError('Pedido no encontrado');
   if (!Number.isInteger(amountPaid) || amountPaid < 0 || amountPaid > o.total) throw new ApiError('Monto pagado inválido');
+  if (amountPaid < (o.refundAmount || 0)) throw new ApiError('Lo pagado no puede quedar bajo la devolución anotada');
   Object.assign(o, touch({ amountPaid, transferReportedAt: amountPaid > o.amountPaid ? null : o.transferReportedAt }));
   save();
   return clone(o);
@@ -355,6 +384,19 @@ const DEMO_PAYMENT_SETTINGS = {
 };
 const paymentSettings = () => (db().paymentSettings ||= { ...DEMO_PAYMENT_SETTINGS });
 
+export async function getCancellationPolicy() {
+  await delay();
+  return normalizePolicy(db().cancellationPolicy || DEFAULT_CANCELLATION);
+}
+export async function saveCancellationPolicy(p) {
+  await delay();
+  requireAdmin();
+  const n = normalizePolicy(p);
+  if (Number(p.partialDays) > Number(p.fullDays)) throw new ApiError('Revisa la política: días de 0 a 60 y porcentaje de 0 a 100', '23514');
+  db().cancellationPolicy = n;
+  save();
+  return clone(n);
+}
 export async function getPaymentSettings() {
   await delay();
   requireUser();

@@ -294,4 +294,30 @@ test('flujo completo de la app con supabase-js', async (t) => {
     const mine = (await api.listOrders()).find((x) => x.id === order.id);
     if (mine) assert.equal(mine.travelMinutes, 35);
   });
+
+  await t.test('cancelación: política pública, el admin la cambia, cancela con devolución y la anota', async () => {
+    actAs(null);
+    assert.deepEqual(await api.getCancellationPolicy(), { fullDays: 7, partialDays: 3, partialPercent: 50 });
+    actAs(cliente);
+    await assert.rejects(api.saveCancellationPolicy({ fullDays: 1, partialDays: 0, partialPercent: 0 }));
+    actAs(jefa);
+    assert.deepEqual(await api.saveCancellationPolicy({ fullDays: '10', partialDays: '4', partialPercent: '30' }), { fullDays: 10, partialDays: 4, partialPercent: 30 });
+    await api.saveCancellationPolicy({ fullDays: 7, partialDays: 3, partialPercent: 50 });
+
+    const paid = (await api.listOrders()).find((o) => o.id === orderId);
+    assert.ok(paid.amountPaid > 0);
+    await assert.rejects(api.cancelOrder(orderId, { cancelledBy: 'customer', refundAmount: paid.amountPaid + 1 }), /mayor que lo pagado/);
+    const c = await api.cancelOrder(orderId, { cancelledBy: 'customer', refundAmount: 1000 });
+    assert.equal(c.status, 'Cancelled');
+    assert.equal(c.cancelledBy, 'customer');
+    assert.equal(c.refundAmount, 1000);
+    assert.ok(c.cancelledAt);
+    const r = await api.markRefunded(orderId, 1500);
+    assert.equal(r.refundAmount, 1500);
+    assert.ok(r.refundedAt);
+    actAs(cliente);
+    await assert.rejects(api.markRefunded(orderId, 0));
+    const mine = (await api.listOrders()).find((o) => o.id === orderId);
+    assert.equal(mine.refundAmount, 1500);
+  });
 });

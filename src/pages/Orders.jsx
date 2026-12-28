@@ -4,7 +4,9 @@ import { AuthContext } from '../contexts/AuthContext';
 import { toast } from 'react-toastify';
 import { useNavigate, Link, useSearchParams } from 'react-router-dom';
 import { ShoppingBag, Calendar, Clock, MapPin, Users, Wallet, MessageCircle } from 'lucide-react';
-import { waLink, BUSINESS_WHATSAPP, customerQuestion } from '../shared/whatsapp';
+import { waLink, BUSINESS_WHATSAPP, customerQuestion, cancelRequestMessage } from '../shared/whatsapp';
+import { canRequestCancel, refundSentence } from '../shared/cancellation';
+import { useCancellationPolicy } from '../components/CancellationPolicy';
 import { getStatusText } from '../constants/orderStatus';
 import { listOrders, isAuthError, getPaymentSettings, confirmMercadoPago } from '../api/backend';
 import PayOptions from '../components/PayOptions';
@@ -52,12 +54,51 @@ export function PaymentBox({ order, settings, onPaid }) {
   );
 }
 
+/** Cancelar: cuánto se devuelve hoy y pedirlo por WhatsApp; o el estado de la devolución. */
+function CancelInfo({ order, policy }) {
+  if (order.status === 'Cancelled') {
+    if (!(order.amountPaid > 0)) return null;
+    const text = order.refundedAt
+      ? `Te devolvimos ${formatPrice(order.refundAmount)}.`
+      : order.refundAmount > 0
+        ? `Te devolveremos ${formatPrice(order.refundAmount)} de lo pagado. Si pagaste por transferencia, envíanos tus datos bancarios por WhatsApp.`
+        : 'Según la política de cancelación, lo pagado no tiene devolución.';
+    return (
+      <p className="mt-3 notice-info text-sm" role="status">
+        <strong>Devolución:</strong> {text}
+      </p>
+    );
+  }
+  if (!canRequestCancel(order) || !policy) return null;
+  return (
+    <details className="mt-1 text-sm">
+      <summary className="cursor-pointer text-muted min-h-[2.75rem] flex items-center">¿Necesitas cancelar?</summary>
+      <div className="mt-1 space-y-2">
+        <p>{refundSentence(order, policy)}</p>
+        <p className="text-muted">
+          Revisa la <Link to="/contact#cancelaciones" className="link">política de cancelación</Link>. Si prefieres cambiar la
+          fecha, escríbenos y vemos si hay disponibilidad.
+        </p>
+        <a
+          href={waLink(BUSINESS_WHATSAPP, cancelRequestMessage(order))}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="btn-secondary btn-sm"
+        >
+          <MessageCircle className="w-4 h-4" aria-hidden="true" /> Pedir cancelación por WhatsApp
+        </a>
+      </div>
+    </details>
+  );
+}
+
 function Orders() {
   const { user, loading: authLoading } = useContext(AuthContext);
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [paySettings, setPaySettings] = useState(null);
+  const policy = useCancellationPolicy();
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
 
@@ -310,6 +351,7 @@ function Orders() {
               >
                 <MessageCircle className="w-4 h-4" aria-hidden="true" /> ¿Dudas con este pedido? Escríbenos por WhatsApp
               </a>
+              <CancelInfo order={order} policy={policy} />
             </div>
           ))}
         </div>

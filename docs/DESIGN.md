@@ -89,7 +89,7 @@ Para un botón de otro color usa `.btn` como base. Ejemplo: `btn bg-info text-wh
 
 - `.chip` / `.chip-active`: filtros de tipo de servicio.
 - `.badge`: estados y etiquetas pequeñas. Ejemplo: `badge bg-success-soft text-success`.
-- `.notice-warning`, `.notice-danger`, `.notice-success`: avisos en bloque dentro de la página.
+- `.notice-warning`, `.notice-danger`, `.notice-success`, `.notice-info`: avisos en bloque dentro de la página.
 - Toasts (react-toastify): usan los mismos colores de estado (`index.css`).
 
 ### Panel de administración

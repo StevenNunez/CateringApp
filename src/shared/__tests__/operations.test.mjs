@@ -206,3 +206,14 @@ test('primera salida del día cuando todos los servicios tienen viaje', async ()
   const [day] = agenda({ orders: [a, b], from: '2027-01-11', to: '2027-01-11', settings: { setupMinutes: 30 } });
   assert.equal(day.firstLeave.time, '09:10');
 });
+
+test('finanzas: de un cancelado cuenta lo pagado que no se devuelve, y avisa devoluciones pendientes', () => {
+  const base = { eventDate: '2027-03-02', peopleCount: 10, total: 200000, items: [], status: 'Cancelled' };
+  const kept = order({ ...base, id: 'c1', amountPaid: 100000, refundAmount: 50000 });
+  const done = order({ ...base, id: 'c2', amountPaid: 40000, refundAmount: 40000, refundedAt: '2027-03-01' });
+  const f = finances({ orders: [kept, done], ingredients, recipes, from: '2027-03-01', to: '2027-03-31' });
+  assert.equal(f.revenue, 0);
+  assert.equal(f.cancellationsKept, 50000);
+  assert.equal(f.refundsPending, 50000);
+  assert.equal(f.profit, 50000);
+});

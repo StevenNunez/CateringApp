@@ -32,6 +32,17 @@ const STATUS_TEXT: Record<string, string> = {
   Pending: 'Tu pedido volvió a quedar pendiente de confirmación.',
 };
 
+/** Devolución de un pedido cancelado (la anota el admin según la política). */
+function refundHtml(order: { amount_paid?: number; refund_amount?: number }): string {
+  const paid = Number(order.amount_paid) || 0;
+  const refund = Number(order.refund_amount) || 0;
+  if (paid <= 0) return '';
+  const text = refund <= 0
+    ? `Según nuestra política de cancelación, lo pagado (${clp(paid)}) no tiene devolución.`
+    : `Te devolveremos ${clp(refund)}${refund < paid ? ` de los ${clp(paid)} pagados, según nuestra política de cancelación` : ''}. Si pagaste por transferencia, respóndenos por WhatsApp con tus datos bancarios (banco, tipo y número de cuenta, nombre y RUT).`;
+  return `<p style="line-height:1.6"><strong>Devolución:</strong> ${esc(text)}</p>`;
+}
+
 const db = createClient(
   Deno.env.get('SUPABASE_URL')!,
   Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
@@ -233,7 +244,9 @@ ${wa ? `<a href="${esc(wa)}" style="color:#15803d;font-weight:700">Enviar record
       to: order.user_email,
       subject: `Tu pedido ${code(order.id)}: ${STATUS_LABEL[status] || status}`,
       title: `Pedido ${code(order.id)}: ${STATUS_LABEL[status] || status}`,
-      body: `<p style="line-height:1.6">${esc(STATUS_TEXT[status] || 'El estado de tu pedido cambió.')}</p>${orderTable(order)}`,
+      body: `<p style="line-height:1.6">${esc(STATUS_TEXT[status] || 'El estado de tu pedido cambió.')}</p>${
+        status === 'Cancelled' ? refundHtml(order) : ''
+      }${orderTable(order)}`,
       cta: site ? { label: 'Ver mis pedidos', href: `${site}/orders` } : undefined,
     }];
   }

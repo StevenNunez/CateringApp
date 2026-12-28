@@ -879,6 +879,21 @@ revoke all on function public.slot_people_left(date, text) from public, anon, au
 -- =====================================================================
 -- Garzones, vajilla y montaje no usan stock, así que no se devuelven. Un pedido
 -- cancelado no se reabre: su horario ya pudo tomarlo otro cliente.
+-- Cancelación: cuándo, quién (cliente o negocio) y cuánto se devuelve de lo
+-- pagado según la política (el admin lo puede ajustar). refunded_at = el admin ya
+-- hizo la devolución. Lo pagado menos lo devuelto es lo que se queda el negocio.
+alter table public.orders add column if not exists cancelled_at timestamptz;
+alter table public.orders add column if not exists cancelled_by text;
+alter table public.orders add column if not exists refund_amount integer not null default 0;
+alter table public.orders add column if not exists refunded_at timestamptz;
+do $$ begin
+  alter table public.orders add constraint orders_cancelled_by_check check (cancelled_by in ('customer', 'business'));
+exception when duplicate_object then null; end $$;
+do $$ begin
+  alter table public.orders add constraint orders_refund_amount_check check (refund_amount between 0 and amount_paid);
+exception when duplicate_object then null; end $$;
+grant update (cancelled_by, refund_amount, refunded_at) on public.orders to authenticated;
+
 create or replace function public.orders_release_on_cancel()
 returns trigger language plpgsql security definer set search_path = public as $$
 declare
@@ -889,6 +904,7 @@ begin
     raise exception 'Un pedido cancelado no se puede reabrir: el cliente debe hacer uno nuevo';
   end if;
   if new.status <> 'Cancelled' then return new; end if;
+  new.cancelled_at := now();
 
   update public.slot_bookings set count = greatest(count - 1, 0)
   where event_date = old.event_date and delivery_time = old.delivery_time;
@@ -968,6 +984,31 @@ begin
 end $$;
 revoke all on function public.set_order_staff(uuid, uuid[]) from public, anon;
 grant execute on function public.set_order_staff(uuid, uuid[]) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- Política de cancelación (Panel → Pagos). Cancelando con cancel_full_days o
+-- más días de anticipación se devuelve todo lo pagado; desde cancel_partial_days,
+-- cancel_partial_percent %; con menos, nada. La ve cualquiera (antes de pedir).
+-- ---------------------------------------------------------------------------
+alter table public.payment_settings add column if not exists cancel_full_days integer not null default 7;
+alter table public.payment_settings add column if not exists cancel_partial_days integer not null default 3;
+alter table public.payment_settings add column if not exists cancel_partial_percent integer not null default 50;
+do $$ begin
+  alter table public.payment_settings add constraint payment_settings_cancel_check check (
+    cancel_full_days between 0 and 60
+    and cancel_partial_days between 0 and cancel_full_days
+    and cancel_partial_percent between 0 and 100);
+exception when duplicate_object then null; end $$;
+grant update (cancel_full_days, cancel_partial_days, cancel_partial_percent) on public.payment_settings to authenticated;
+
+create or replace function public.get_cancellation_policy()
+returns json language sql stable security definer set search_path = public as $$
+  select json_build_object('fullDays', cancel_full_days, 'partialDays', cancel_partial_days,
+                           'partialPercent', cancel_partial_percent)
+  from public.payment_settings;
+$$;
+revoke all on function public.get_cancellation_policy() from public;
+grant execute on function public.get_cancellation_policy() to anon, authenticated;
 
 -- ---------------------------------------------------------------------------
 -- Endurecimiento (avisos del linter de Supabase)
